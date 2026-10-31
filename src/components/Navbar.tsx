@@ -22,33 +22,43 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
         setIsProfileOpen(false);
       }
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
+        setIsMobileMenuOpen(false);
+      }
     }
-    if (isProfileOpen) {
+    if (isProfileOpen || isMobileMenuOpen) {
       document.addEventListener("mousedown", handleClickOutside);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isProfileOpen]);
+  }, [isProfileOpen, isMobileMenuOpen]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && isProfileOpen) {
-        setIsProfileOpen(false);
+      if (event.key === "Escape") {
+        if (isProfileOpen) setIsProfileOpen(false);
+        if (isMobileMenuOpen) setIsMobileMenuOpen(false);
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isProfileOpen]);
+  }, [isProfileOpen, isMobileMenuOpen]);
 
   const navLinks = [
     { href: "/", label: "Tracker" },
@@ -124,13 +134,13 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
                   strokeLinejoin="round"
                 />
               </svg>
-              <span className="font-bold text-sm sm:text-base text-[#f0f6fc] tracking-tight leading-none translate-y-px hidden xs:inline">
+              <span className="font-bold text-sm sm:text-base text-[#f0f6fc] tracking-tight leading-none translate-y-px">
                 JobTrace
               </span>
             </Link>
 
-            {/* Navigation Links: Tracker, Extension, Settings */}
-            <nav className="flex items-center gap-0.5 sm:gap-1.5">
+            {/* Navigation Links: Tracker, Extension, Settings (Desktop) */}
+            <nav className="hidden sm:flex items-center gap-1.5">
               {navLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (
@@ -281,21 +291,85 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
                 <button
                   type="button"
                   onClick={() => setIsContactModalOpen(true)}
-                  className="text-xs font-medium text-[#8b949e] hover:text-[#c9d1d9] px-2 py-1.5 transition-colors cursor-pointer"
+                  className="hidden sm:inline-block text-xs font-medium text-[#8b949e] hover:text-[#c9d1d9] px-2 py-1.5 transition-colors cursor-pointer"
                 >
                   Contact
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(true)}
-                  className="text-xs font-medium text-[#c9d1d9] hover:text-white bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] px-3 py-1.5 rounded-md transition-colors cursor-pointer"
+                  className="text-xs font-medium text-[#c9d1d9] hover:text-white bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] px-2.5 sm:px-3 py-1.5 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Sign In
                 </button>
               </div>
             )}
+
+            {/* Mobile Hamburger Menu Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={isMobileMenuOpen}
+              className="sm:hidden p-1.5 rounded-md text-[#8b949e] hover:text-[#f0f6fc] hover:bg-[#21262d] transition-colors cursor-pointer ml-1"
+            >
+              {isMobileMenuOpen ? (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              )}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Dropdown Menu */}
+        {isMobileMenuOpen && (
+          <div
+            ref={mobileMenuRef}
+            className="sm:hidden border-t border-[#30363d] bg-[#161b22] px-4 py-3 space-y-1 shadow-2xl animate-in slide-in-from-top-2 duration-150"
+          >
+            {navLinks.map((link) => {
+              const isActive = pathname === link.href;
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                    isActive
+                      ? "bg-[#21262d] text-[#58a6ff] font-semibold border border-[#30363d]"
+                      : "text-[#c9d1d9] hover:bg-[#21262d]/60 hover:text-white"
+                  }`}
+                >
+                  <span>{link.label}</span>
+                  {isActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#58a6ff]" />
+                  )}
+                </Link>
+              );
+            })}
+
+            <div className="pt-2 mt-2 border-t border-[#30363d]/60">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  setIsContactModalOpen(true);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#8b949e] hover:text-[#f0f6fc] hover:bg-[#21262d]/60 rounded-lg transition-colors cursor-pointer text-left"
+              >
+                <svg className="w-4 h-4 text-[#8b949e]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                </svg>
+                Contact Us
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       <AuthModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
