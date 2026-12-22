@@ -71,11 +71,25 @@ function scrapePageDetails() {
       return round === 0 && square === 0;
     }
 
-    const JUNK_COMPANY_EXACT = /^(careers?|jobs?|apply|apply now|job search|search|search for jobs|browse jobs|find jobs|view jobs|all jobs|current openings|open positions|welcome|candidate home|candidate portal|portal|dashboard|join us|work with us|job opportunities|opportunities|workday|logo|company logo|myworkdayjobs|home|back|back to search|back to jobs|sign in|log in|login|thank you|confirmation|menu|navigation|main navigation|header|footer|banner|button|submit|overview|introduce yourself|saved jobs|job alerts|fitzii)$/i;
+    const JUNK_COMPANY_EXACT = /^(careers?|jobs?|apply|apply now|job search|search|search for jobs|browse jobs|find jobs|view jobs|all jobs|current openings|open positions|welcome|candidate home|candidate portal|portal|dashboard|join us|work with us|job opportunities|opportunities|workday|greenhouse|lever|ashby|ashbyhq|smartrecruiters|icims|taleo|bamboohr|workable|jobvite|jazzhr|rippling|oracle|oracle cloud|linkedin|indeed|glassdoor|ziprecruiter|handshake|logo|company logo|myworkdayjobs|home|back|back to search|back to jobs|sign in|log in|login|thank you|confirmation|menu|navigation|main navigation|header|footer|banner|button|submit|overview|introduce yourself|saved jobs|job alerts|fitzii|external|internal|remote|hybrid|on-?site|canada|usa|united states|toronto|waterloo|montreal|vancouver|ottawa|calgary|edmonton|ontario|quebec|british columbia|alberta|new york|san francisco|seattle|austin|boston|chicago)$/i;
 
-    const JUNK_COMPANY_PHRASE = /\b(search(?:\s+for)?\s+jobs?|job\s+search|find\s+(?:a\s+)?jobs?|browse\s+(?:all\s+)?jobs?|current\s+openings|career\s+opportunities|candidate\s+home|candidate\s+portal|sign\s+in|log\s+in|introduce\s+yourself|navigation\s+menu|back\s+to\s+search|view\s+all\s+jobs|explore\s+careers|join\s+our\s+talent|talent\s+community)\b/i;
+    const JUNK_COMPANY_PHRASE = /\b(search(?:\s+for)?\s+jobs?|job\s+search|find\s+(?:a\s+)?jobs?|browse\s+(?:all\s+)?jobs?|current\s+openings|career\s+opportunities|candidate\s+home|candidate\s+portal|sign\s+in|log\s+in|introduce\s+yourself|navigation\s+menu|back\s+to\s+search|view\s+all\s+jobs|explore\s+careers|join\s+our\s+talent|talent\s+community|campus\s+recruiting|university\s+recruiting|early\s+careers?)\b/i;
+
+    const TERM_OR_TEAM_REGEX = /^(?:(?:summer|winter|fall|autumn|spring|co-?op|intern(?:ship)?)\s*\d{0,4}|team\s+[a-z0-9 &'-]+|q[1-4]\s*\d{2,4}|\d{4}|\d+\s*(?:months?|weeks?)|[a-z\s]+,\s*(?:on|bc|qc|ab|mb|sk|ns|nb|pe|nl|ny|ca|tx|wa|ma|il|fl|ga|co|va|nc|pa|oh|mi|az|nj|dc))$/i;
 
     const PURE_ROLE_OR_WORK_WORDS = /^(co-?op|intern|internship|full-?time|part-?time|contract|temporary|remote|hybrid|on-?site|entry\s+level|new\s+grad|junior|senior|lead|staff|principal|software\s+engineer|developer|product\s+manager|data\s+scientist|designer|analyst|specialist|coordinator|assistant|associate|technician|administrator|manager|director)\b/i;
+
+    function formatSlugAsCompany(slug) {
+      if (!slug || typeof slug !== "string") return "";
+      const cleaned = decodeURIComponent(slug)
+        .replace(/[-_]+(?:careers?|jobs?|external|internal|portal|campus|early-careers?|students?)\d*$/i, "")
+        .replace(/[-_]+/g, " ")
+        .replace(/\d+$/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleaned) return "";
+      return cleaned.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    }
 
     function isValidCompany(name) {
       if (!name || typeof name !== "string") return false;
@@ -85,6 +99,7 @@ function scrapePageDetails() {
       if (/^[/\\]|[/\\&,]$/.test(t)) return false;
       if (JUNK_COMPANY_EXACT.test(t)) return false;
       if (JUNK_COMPANY_PHRASE.test(t)) return false;
+      if (TERM_OR_TEAM_REGEX.test(t)) return false;
       if (PURE_ROLE_OR_WORK_WORDS.test(t)) return false;
       if (/^(search|browse|find|apply|sign\s+in|log\s+in|back\s+to|op\s*\/)\b/i.test(t)) return false;
       return true;
@@ -305,17 +320,11 @@ function scrapePageDetails() {
       }
     } catch (e) {}
 
-    // 1.5 OpenGraph & Meta tags
+    // 1.5 Authoritative OpenGraph site name ONLY (defer og:title parsing until AFTER ATS-specific selectors & URL slugs!)
     try {
       if (!result.company) {
         const ogSite = document.querySelector("meta[property='og:site_name'], meta[name='application-name']")?.getAttribute("content");
         if (ogSite && isValidCompany(ogSite)) result.company = decodeHTMLEntities(ogSite);
-      }
-      const ogTitle = document.querySelector("meta[property='og:title'], meta[name='twitter:title']")?.getAttribute("content");
-      if (ogTitle && (!result.role || !result.company)) {
-        const parsed = parseTitleForRoleAndCompany(ogTitle);
-        if (!result.role && parsed.role && isValidRole(parsed.role)) result.role = parsed.role;
-        if (!result.company && parsed.company && isValidCompany(parsed.company)) result.company = parsed.company;
       }
     } catch (e) {}
 
@@ -364,6 +373,11 @@ function scrapePageDetails() {
         const c = decodeHTMLEntities(companyEl.textContent);
         if (isValidCompany(c)) result.company = c;
       }
+      if (!result.company) {
+        const ghSlug = window.location.pathname.split("/").filter(Boolean)[0];
+        const formatted = formatSlugAsCompany(ghSlug);
+        if (isValidCompany(formatted)) result.company = formatted;
+      }
 
       const locEl = document.querySelector(".location");
       if (locEl && !result.location) result.location = decodeHTMLEntities(locEl.textContent);
@@ -380,6 +394,11 @@ function scrapePageDetails() {
         const clean = decodeHTMLEntities(cName).replace(/ logo/i, "").trim();
         if (isValidCompany(clean)) result.company = clean;
       }
+      if (!result.company) {
+        const lvSlug = window.location.pathname.split("/").filter(Boolean)[0];
+        const formatted = formatSlugAsCompany(lvSlug);
+        if (isValidCompany(formatted)) result.company = formatted;
+      }
 
       const locEl = document.querySelector(".posting-categories .location");
       if (locEl && !result.location) result.location = decodeHTMLEntities(locEl.textContent);
@@ -388,6 +407,11 @@ function scrapePageDetails() {
       if (titleEl && !result.role) {
         const r = cleanRoleTitle(titleEl.textContent);
         if (isValidRole(r)) result.role = r;
+      }
+      if (!result.company) {
+        const ashSlug = window.location.pathname.split("/").filter(Boolean)[0];
+        const formatted = formatSlugAsCompany(ashSlug);
+        if (isValidCompany(formatted)) result.company = formatted;
       }
 
       const locEl = document.querySelector("[class*='location'], [class*='Location']");
@@ -432,28 +456,26 @@ function scrapePageDetails() {
         }
       }
 
-      // 5. Subdomain extraction: e.g. "entrust.wd1.myworkdayjobs.com" -> "Entrust"
-      if (!result.company) {
-        const wdHostMatch = window.location.hostname.match(/^([a-z0-9_-]+?)(?:\.wd\d+)?\.myworkdayjobs\.com/i);
-        if (wdHostMatch && wdHostMatch[1]) {
-          let slug = wdHostMatch[1].replace(/[-_]/g, " ");
-          slug = slug.replace(/\bgroup\b/i, " Group").replace(/\b(careers?|jobs?)\b/gi, "").trim();
-          const formatted = slug.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-          if (isValidCompany(formatted)) result.company = formatted;
-        }
-      }
-
-      // 6. Path extraction e.g. /en-US/Perseus-careers1/job/...
+      // 5. Path extraction FIRST (e.g. /en-US/Capital_One/job/... preserves word boundaries!)
       if (!result.company) {
         const pathParts = window.location.pathname.split("/").filter(Boolean);
         for (const part of pathParts) {
-          if (/^en-[A-Za-z]{2,4}$/i.test(part) || /^(job|jobs|details)$/i.test(part) || !isValidCompany(part)) continue;
-          const candidate = part.replace(/[-_](?:careers|jobs)\d*$/i, "").replace(/[-_]/g, " ").replace(/\d+$/, "").trim();
-          const formatted = candidate.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+          if (/^[a-z]{2}-[A-Za-z]{2,4}$/i.test(part) || /^(job|jobs|details|posting|search|careers?|external|internal|portal)$/i.test(part)) continue;
+          const formatted = formatSlugAsCompany(part);
           if (isValidCompany(formatted)) {
             result.company = formatted;
             break;
           }
+          if (part.toLowerCase() === "job" || part.toLowerCase() === "details") break;
+        }
+      }
+
+      // 6. Subdomain fallback: e.g. "capitalone.wd12.myworkdayjobs.com" -> "Capitalone" (matched to "Capital One" by findBestMatchingCompany)
+      if (!result.company) {
+        const wdHostMatch = window.location.hostname.match(/^([a-z0-9_-]+?)(?:\.wd\d+)?\.myworkdayjobs\.com/i);
+        if (wdHostMatch && wdHostMatch[1]) {
+          const formatted = formatSlugAsCompany(wdHostMatch[1]);
+          if (isValidCompany(formatted)) result.company = formatted;
         }
       }
 
@@ -472,6 +494,11 @@ function scrapePageDetails() {
       if (companyEl && !result.company) {
         const c = decodeHTMLEntities(companyEl.textContent);
         if (isValidCompany(c)) result.company = c;
+      }
+      if (!result.company) {
+        const srSlug = window.location.pathname.split("/").filter(Boolean)[0];
+        const formatted = formatSlugAsCompany(srSlug);
+        if (isValidCompany(formatted)) result.company = formatted;
       }
     } else if (host.includes("bamboohr.com")) {
       const titleEl = document.querySelector("h1, .job-detail-title, [data-qa='job-title']");
@@ -512,6 +539,11 @@ function scrapePageDetails() {
         const c = decodeHTMLEntities(compEl.textContent);
         if (isValidCompany(c)) result.company = c;
       }
+      if (!result.company) {
+        const wkSlug = window.location.pathname.split("/").filter(Boolean)[0];
+        const formatted = formatSlugAsCompany(wkSlug);
+        if (isValidCompany(formatted)) result.company = formatted;
+      }
     } else if (host.includes("icims.com")) {
       const titleEl = document.querySelector(".iCIMS_Header h1, .iCIMS_JobTitle, h1");
       if (titleEl && !result.role) {
@@ -534,6 +566,11 @@ function scrapePageDetails() {
         const c = decodeHTMLEntities(compEl.getAttribute ? compEl.getAttribute("alt") || compEl.textContent : compEl.textContent);
         if (isValidCompany(c)) result.company = c;
       }
+      if (!result.company) {
+        const jvSlug = window.location.pathname.split("/").filter(Boolean)[0];
+        const formatted = formatSlugAsCompany(jvSlug);
+        if (isValidCompany(formatted)) result.company = formatted;
+      }
     } else if (host.includes("applytojob.com") || host.includes("jazzhr.com")) {
       const titleEl = document.querySelector("h1.job-title, #header h1, h1");
       if (titleEl && !result.role) {
@@ -555,6 +592,11 @@ function scrapePageDetails() {
       if (compEl && !result.company) {
         const c = decodeHTMLEntities(compEl.textContent);
         if (isValidCompany(c)) result.company = c;
+      }
+      if (!result.company) {
+        const rpSlug = window.location.pathname.split("/").filter(Boolean)[0];
+        const formatted = formatSlugAsCompany(rpSlug);
+        if (isValidCompany(formatted)) result.company = formatted;
       }
     } else if (host.includes("joinhandshake.com")) {
       const titleEl = document.querySelector("[data-hook='job-title'], h1");
@@ -580,7 +622,17 @@ function scrapePageDetails() {
       }
     }
 
-    // 2.5 Post-application / confirmation page text parsing
+    // 2.5 Low-priority fallback: og:title parsing ONLY if ATS selectors & URL slugs didn't find company/role
+    try {
+      const ogTitle = document.querySelector("meta[property='og:title'], meta[name='twitter:title']")?.getAttribute("content");
+      if (ogTitle && (!result.role || !result.company)) {
+        const parsed = parseTitleForRoleAndCompany(ogTitle);
+        if (!result.role && parsed.role && isValidRole(parsed.role)) result.role = parsed.role;
+        if (!result.company && parsed.company && isValidCompany(parsed.company)) result.company = parsed.company;
+      }
+    } catch (e) {}
+
+    // 2.6 Post-application / confirmation page text parsing
     // E.g. "Thank you for applying to the Software Engineer position at Acme Corp"
     // or "Your application for Senior Frontend Developer has been submitted"
     try {
@@ -1509,7 +1561,7 @@ function showFormView() {
   const settingsView = document.getElementById("settingsView");
   if (jobForm && settingsView) {
     settingsView.style.display = "none";
-    jobForm.style.display = "block";
+    jobForm.style.display = "flex";
     applyFieldVisibility();
     renderCustomFields();
   }

@@ -13,27 +13,53 @@
     }
     body {
       width: 360px;
+      height: 560px;
       max-height: 580px;
-      overflow-y: auto;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
       background-color: #0d1117;
       color: #c9d1d9;
-      padding: 14px 16px;
+      padding: 12px 14px 0;
       font-size: 12px;
     }
-    body::-webkit-scrollbar {
+    .form-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 4px;
+      padding-bottom: 6px;
+    }
+    .form-scroll::-webkit-scrollbar,
+    #settingsView::-webkit-scrollbar {
       width: 6px;
     }
-    body::-webkit-scrollbar-thumb {
+    .form-scroll::-webkit-scrollbar-thumb,
+    #settingsView::-webkit-scrollbar-thumb {
       background: #30363d;
       border-radius: 3px;
     }
+    #jobForm {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #settingsView {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-bottom: 14px;
+    }
     .header {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
       border-bottom: 1px solid #30363d;
       padding-bottom: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .brand {
       display: flex;
@@ -133,9 +159,13 @@
       padding: 4px 0;
     }
     .btn-group {
+      flex-shrink: 0;
       display: flex;
       gap: 8px;
-      margin-top: 12px;
+      margin-top: 0;
+      padding: 10px 0 12px;
+      border-top: 1px solid #30363d;
+      background-color: #0d1117;
     }
     button.btn {
       flex: 1;
@@ -296,6 +326,7 @@
 
   <!-- Main Job Form View -->
   <form id="jobForm">
+    <div class="form-scroll">
     <div class="form-group" id="companyGroup">
       <label for="company">Company *</label>
       <input type="text" id="company" placeholder="e.g. Acme Corp" required>
@@ -357,6 +388,7 @@
     <div class="form-group" id="notesGroup">
       <label for="notes">Notes</label>
       <textarea id="notes" placeholder="Recruiter name, referral info, interview stage..."></textarea>
+    </div>
     </div>
 
     <div class="btn-group">
