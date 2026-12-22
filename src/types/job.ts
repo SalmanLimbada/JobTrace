@@ -18,6 +18,11 @@ export interface ExtensionSettings {
   updatedAt?: number;
 }
 
+export interface StatusHistoryEntry {
+  status: ApplicationStatus;
+  at: string;
+}
+
 export interface JobApplication {
   id: string;
   userId?: string;
@@ -34,5 +39,7 @@ export interface JobApplication {
   deadlineDate?: string;
   jobId?: string;
   cycle?: string;
+  statusChangedAt?: string;
+  statusHistory?: StatusHistoryEntry[];
   createdAt?: string;
 }

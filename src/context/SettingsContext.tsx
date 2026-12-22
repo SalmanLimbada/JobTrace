@@ -186,11 +186,13 @@ const STORAGE_EXTENSION_SETTINGS_KEY = "jobtrace_extension_settings";
 const STORAGE_TIMEFRAME_KEY = "jobtrace_timeframe_filter";
 const STORAGE_CYCLES_KEY = "jobtrace_cycles_v1";
 const STORAGE_ACTIVE_CYCLE_KEY = "jobtrace_active_cycle_v1";
+const STORAGE_SETTINGS_UPDATED_AT_KEY = "jobtrace_settings_updated_at";
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>("local");
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const hydratedUserIdRef = useRef<string | null>(null);
 
   const [theme, setThemeState] = useState<AppTheme>("dark");
   const [filterStyle, setFilterStyleState] = useState<FilterStyle>("pills");
@@ -238,6 +240,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [theme, filterStyle, customFields, standardColumns, showRowNumbers, columnOrder, shortcuts, statuses, extensionSettings, timeframe, cycles, activeCycle]);
 
   const syncToCloud = useCallback(async (customSnapshot?: Partial<CloudSettingsPayload>) => {
+    const updatedAt = customSnapshot?.updatedAt || new Date().toISOString();
+    try { localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, updatedAt); } catch {}
     if (!user) {
       setCloudSyncStatus("local");
       return;
@@ -246,8 +250,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     try {
       const payload: CloudSettingsPayload = {
         ...latestSettingsRef.current,
-        updatedAt: new Date().toISOString(),
         ...customSnapshot,
+        updatedAt,
       };
       const { error } = await supabase.auth.updateUser({
         data: { jobtrace_settings: payload },
@@ -265,6 +269,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const scheduleCloudSync = useCallback((customSnapshot?: Partial<CloudSettingsPayload>) => {
+    try { localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, new Date().toISOString()); } catch {}
     if (!user) return;
     setCloudSyncStatus("syncing");
     if (saveTimeoutRef.current) {
@@ -275,15 +280,34 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }, 600);
   }, [user, syncToCloud]);
 
-  // Hydrate settings when authenticated user session is active
+  // Hydrate settings once per authenticated user session
   useEffect(() => {
     if (!user) {
+      hydratedUserIdRef.current = null;
       setCloudSyncStatus("local");
       return;
     }
 
+    if (hydratedUserIdRef.current === user.id) {
+      return;
+    }
+    hydratedUserIdRef.current = user.id;
+
     const cloudData = user.user_metadata?.jobtrace_settings as CloudSettingsPayload | undefined;
     if (cloudData && typeof cloudData === "object" && Object.keys(cloudData).length > 0) {
+      let localUpdatedAt = 0;
+      try {
+        const rawLocalTs = localStorage.getItem(STORAGE_SETTINGS_UPDATED_AT_KEY);
+        if (rawLocalTs) localUpdatedAt = Date.parse(rawLocalTs) || 0;
+      } catch {}
+      const cloudUpdatedAt = cloudData.updatedAt ? Date.parse(cloudData.updatedAt) || 0 : 0;
+
+      // Never let stale cloud metadata overwrite newer local settings (e.g. a recent cycle switch)
+      if (localUpdatedAt > cloudUpdatedAt) {
+        syncToCloud();
+        return;
+      }
+
       if (cloudData.theme === "light" || cloudData.theme === "dark") {
         setThemeState(cloudData.theme);
         document.documentElement.setAttribute("data-theme", cloudData.theme);
@@ -905,11 +929,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const setActiveCycle = (cycle: string) => {
     setActiveCycleState(cycle);
+    latestSettingsRef.current = { ...latestSettingsRef.current, activeCycle: cycle };
     try {
       localStorage.setItem(STORAGE_ACTIVE_CYCLE_KEY, cycle);
+      localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, new Date().toISOString());
       window.dispatchEvent(new Event("jobtrace_settings_updated"));
     } catch {}
-    scheduleCloudSync({ activeCycle: cycle });
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    void syncToCloud({ activeCycle: cycle });
   };
 
   const addCycle = (name: string, makeActive: boolean = false): boolean => {
@@ -924,14 +953,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (makeActive) {
       setActiveCycleState(trimmed);
     }
+    latestSettingsRef.current = {
+      ...latestSettingsRef.current,
+      cycles: next,
+      ...(makeActive ? { activeCycle: trimmed } : {}),
+    };
     try {
       localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(next));
       if (makeActive) {
         localStorage.setItem(STORAGE_ACTIVE_CYCLE_KEY, trimmed);
       }
+      localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, new Date().toISOString());
       window.dispatchEvent(new Event("jobtrace_settings_updated"));
     } catch {}
-    scheduleCloudSync(makeActive ? { cycles: next, activeCycle: trimmed } : { cycles: next });
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    void syncToCloud(makeActive ? { cycles: next, activeCycle: trimmed } : { cycles: next });
     return true;
   };
 
@@ -948,12 +986,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const nextActive = activeCycle === oldName ? trimmed : activeCycle;
     setActiveCycleState(nextActive);
+    latestSettingsRef.current = { ...latestSettingsRef.current, cycles: next, activeCycle: nextActive };
 
     try {
       localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(next));
       localStorage.setItem(STORAGE_ACTIVE_CYCLE_KEY, nextActive);
+      localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, new Date().toISOString());
     } catch {}
-    scheduleCloudSync({ cycles: next, activeCycle: nextActive });
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    void syncToCloud({ cycles: next, activeCycle: nextActive });
 
     // Migrate applications in guest localStorage
     try {
@@ -993,12 +1036,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const nextActive = activeCycle === name ? "All" : activeCycle;
     setActiveCycleState(nextActive);
+    latestSettingsRef.current = { ...latestSettingsRef.current, cycles: next, activeCycle: nextActive };
 
     try {
       localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(next));
       localStorage.setItem(STORAGE_ACTIVE_CYCLE_KEY, nextActive);
+      localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, new Date().toISOString());
     } catch {}
-    scheduleCloudSync({ cycles: next, activeCycle: nextActive });
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    void syncToCloud({ cycles: next, activeCycle: nextActive });
 
     // Migrate applications in guest localStorage if reassigning
     try {

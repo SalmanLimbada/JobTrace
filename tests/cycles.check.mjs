@@ -18,13 +18,15 @@ function createCycleManager(initialCycles = [], initialActive = "All") {
     setActiveCycle: (cycle) => {
       activeCycle = cycle;
     },
-    addCycle: (name) => {
+    addCycle: (name, makeActive = false) => {
       const trimmed = name.trim();
       if (!trimmed) return false;
       if (trimmed.toLowerCase() === "all") return false;
       if (cycles.some((c) => c.toLowerCase() === trimmed.toLowerCase())) return false;
       cycles = [...cycles, trimmed];
-      activeCycle = trimmed;
+      if (makeActive) {
+        activeCycle = trimmed;
+      }
       return true;
     },
     renameCycle: (oldName, newName) => {
@@ -50,7 +52,7 @@ function createCycleManager(initialCycles = [], initialActive = "All") {
     deleteCycle: (name, reassignTo) => {
       cycles = cycles.filter((c) => c !== name);
       if (activeCycle === name) {
-        activeCycle = cycles[0] || "All";
+        activeCycle = "All";
       }
       // Migrate jobs
       for (const id in jobs) {
@@ -74,10 +76,10 @@ function createCycleManager(initialCycles = [], initialActive = "All") {
   assert.deepEqual(mgr.getCycles(), []);
   assert.equal(mgr.getActiveCycle(), "All");
 
-  // Test 2: Add cycle
+  // Test 2: Add cycle (without makeActive stays on All; with makeActive selects it)
   assert.equal(mgr.addCycle("Summer 2026"), true);
   assert.deepEqual(mgr.getCycles(), ["Summer 2026"]);
-  assert.equal(mgr.getActiveCycle(), "Summer 2026");
+  assert.equal(mgr.getActiveCycle(), "All");
 
   // Test 3: Reject "All" as cycle name
   assert.equal(mgr.addCycle("All"), false);
@@ -87,10 +89,20 @@ function createCycleManager(initialCycles = [], initialActive = "All") {
   assert.equal(mgr.addCycle("summer 2026"), false);
   assert.deepEqual(mgr.getCycles(), ["Summer 2026"]);
 
-  // Test 5: Add a second cycle
-  assert.equal(mgr.addCycle("Fall 2025"), true);
+  // Test 5: Add a second cycle with makeActive = true (Quick Create modal flow)
+  assert.equal(mgr.addCycle("Fall 2025", true), true);
   assert.deepEqual(mgr.getCycles(), ["Summer 2026", "Fall 2025"]);
   assert.equal(mgr.getActiveCycle(), "Fall 2025");
+
+  // Test 5b: Cloud hydration should never let stale cloud metadata overwrite newer local choice
+  const shouldApplyCloud = (localUpdatedAtIso, cloudUpdatedAtIso) => {
+    const localMs = localUpdatedAtIso ? Date.parse(localUpdatedAtIso) || 0 : 0;
+    const cloudMs = cloudUpdatedAtIso ? Date.parse(cloudUpdatedAtIso) || 0 : 0;
+    return localMs <= cloudMs;
+  };
+  assert.equal(shouldApplyCloud("2026-12-22T20:00:00.000Z", "2026-12-22T19:00:00.000Z"), false);
+  assert.equal(shouldApplyCloud("2026-12-22T19:00:00.000Z", "2026-12-22T20:00:00.000Z"), true);
+  assert.equal(shouldApplyCloud("", "2026-12-22T19:00:00.000Z"), true);
 
   // Populate some jobs
   mgr.setJobs({

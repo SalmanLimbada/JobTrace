@@ -922,6 +922,8 @@ let tableStandardColumns = null;
 let tableCustomFields = null;
 let extensionCustomFields = [];
 let cachedApplications = [];
+let availableCycles = [];
+let activeCycle = "All";
 let isSalaryActive = true;
 let isLocationActive = true;
 let isUrlActive = true;
@@ -1645,6 +1647,32 @@ async function syncNewFieldToOpenTabs(newField) {
   } catch (e) {}
 }
 
+function renderCycleSelect() {
+  const group = document.getElementById("cycleGroup");
+  const select = document.getElementById("cycle");
+  if (!group || !select) return;
+
+  const list = Array.isArray(availableCycles) ? availableCycles.filter(Boolean) : [];
+  const hasActive = activeCycle && activeCycle !== "All";
+  if (list.length === 0 && !hasActive) {
+    group.style.display = "none";
+    select.innerHTML = `<option value="">No cycle</option>`;
+    return;
+  }
+
+  const options = Array.from(new Set([...list, ...(hasActive ? [activeCycle] : [])]));
+  select.innerHTML = `<option value="">No cycle</option>`;
+  options.forEach((c) => {
+    const opt = document.createElement("option");
+    opt.value = c;
+    opt.textContent = c;
+    select.appendChild(opt);
+  });
+
+  select.value = hasActive ? activeCycle : "";
+  group.style.display = "";
+}
+
 // Sync settings from active JobTrace tab or storage
 async function loadSettings() {
   try {
@@ -1656,6 +1684,8 @@ async function loadSettings() {
       "standardColumns",
       "customFields",
       "cachedApplications",
+      "cycles",
+      "activeCycle",
     ]);
     if (stored.extensionSettings) {
       extensionSettings = { ...extensionSettings, ...stored.extensionSettings };
@@ -1672,6 +1702,12 @@ async function loadSettings() {
     }
     if (stored.cachedApplications && Array.isArray(stored.cachedApplications) && stored.cachedApplications.length > 0) {
       cachedApplications = stored.cachedApplications;
+    }
+    if (Array.isArray(stored.cycles)) {
+      availableCycles = stored.cycles;
+    }
+    if (typeof stored.activeCycle === "string") {
+      activeCycle = stored.activeCycle;
     }
 
     // 2. Query open tabs to sync live settings, auth, and applications from JobTrace web app
@@ -1694,6 +1730,8 @@ async function loadSettings() {
               const stdCols = localStorage.getItem("jobtrace_standard_columns");
               const customFields = localStorage.getItem("jobtrace_custom_fields_v2");
               const cachedAppsRaw = localStorage.getItem("jobtrace_cached_applications");
+              const cyclesRaw = localStorage.getItem("jobtrace_cycles_v1");
+              const activeCycleRaw = localStorage.getItem("jobtrace_active_cycle_v1");
 
               let auth = null;
               for (let i = 0; i < localStorage.length; i++) {
@@ -1720,11 +1758,18 @@ async function loadSettings() {
                 try { apps = JSON.parse(cachedAppsRaw); } catch (e) {}
               }
 
+              let cycles = null;
+              if (cyclesRaw) {
+                try { cycles = JSON.parse(cyclesRaw); } catch (e) {}
+              }
+
               return {
                 settings: ext ? JSON.parse(ext) : null,
                 standardColumns: stdCols ? JSON.parse(stdCols) : null,
                 customFields: customFields ? JSON.parse(customFields) : null,
                 cachedApplications: Array.isArray(apps) && apps.length > 0 ? apps : null,
+                cycles: Array.isArray(cycles) ? cycles : null,
+                activeCycle: activeCycleRaw || null,
                 userId: uid,
                 authToken: token,
               };
@@ -1768,6 +1813,14 @@ async function loadSettings() {
               cachedApplications = r.cachedApplications;
               chrome.storage.local.set({ cachedApplications });
             }
+            if (Array.isArray(r.cycles)) {
+              availableCycles = r.cycles;
+              chrome.storage.local.set({ cycles: availableCycles });
+            }
+            if (typeof r.activeCycle === "string") {
+              activeCycle = r.activeCycle;
+              chrome.storage.local.set({ activeCycle });
+            }
           }
         } catch (e) {}
       }
@@ -1792,6 +1845,7 @@ async function loadSettings() {
 
   // Toggle DOM groups and adapt row grid layout
   applyFieldVisibility();
+  renderCycleSelect();
 
   // Load custom fields
   const storedFields = (await chrome.storage.local.get(["extensionCustomFields"])).extensionCustomFields || [];
@@ -1930,6 +1984,7 @@ async function submitApplication() {
   const statusSelect = document.getElementById("status");
   const salaryInput = document.getElementById("salary");
   const locationInput = document.getElementById("location");
+  const cycleSelect = document.getElementById("cycle");
   const urlInput = document.getElementById("url");
   const notesInput = document.getElementById("notes");
 
@@ -1979,6 +2034,11 @@ async function submitApplication() {
 
   if (currentJobId) {
     customFieldsPayload.jobId = currentJobId;
+  }
+
+  const selectedCycle = (cycleSelect?.value || "").trim();
+  if (selectedCycle && selectedCycle !== "All") {
+    customFieldsPayload.cycle = selectedCycle;
   }
 
   const payload = {

@@ -8,6 +8,8 @@
       const stdCols = localStorage.getItem("jobtrace_standard_columns");
       const customFields = localStorage.getItem("jobtrace_custom_fields_v2");
       const cachedAppsRaw = localStorage.getItem("jobtrace_cached_applications");
+      const cyclesRaw = localStorage.getItem("jobtrace_cycles_v1");
+      const activeCycleRaw = localStorage.getItem("jobtrace_active_cycle_v1");
 
       let auth = null;
       for (let i = 0; i < localStorage.length; i++) {
@@ -35,6 +37,15 @@
       }
       if (customFields) {
         try { payload.customFields = JSON.parse(customFields); } catch (e) {}
+      }
+      if (cyclesRaw) {
+        try {
+          const parsedCycles = JSON.parse(cyclesRaw);
+          if (Array.isArray(parsedCycles)) payload.cycles = parsedCycles;
+        } catch (e) {}
+      }
+      if (activeCycleRaw) {
+        payload.activeCycle = activeCycleRaw;
       }
       if (cachedAppsRaw) {
         try {

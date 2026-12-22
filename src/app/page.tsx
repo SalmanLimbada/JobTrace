@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import type { ApplicationStatus, JobApplication } from "@/types/job";
+import type { ApplicationStatus, JobApplication, StatusHistoryEntry } from "@/types/job";
 import StatsBanner from "@/components/StatsBanner";
 import JobForm, { type NewJobPayload } from "@/components/JobForm";
 import JobTable from "@/components/JobTable";
@@ -157,6 +157,8 @@ export default function Home() {
       const map: Record<string, JobApplication> = {};
       for (const row of allRows as Array<Record<string, any>>) {
           let parsedRequirements: string[] | undefined = undefined;
+          let parsedStatusChangedAt: string | undefined = undefined;
+          let parsedStatusHistory: StatusHistoryEntry[] | undefined = undefined;
           let cleanedCustomFields: Record<string, string> | undefined = undefined;
 
           if (row.custom_fields && typeof row.custom_fields === "object") {
@@ -168,6 +170,19 @@ export default function Home() {
                 // ignore
               }
               delete cf._keyRequirements;
+            }
+            if (cf._statusChangedAt) {
+              parsedStatusChangedAt = String(cf._statusChangedAt);
+              delete cf._statusChangedAt;
+            }
+            if (cf._statusHistory) {
+              try {
+                const hist = JSON.parse(cf._statusHistory);
+                if (Array.isArray(hist)) parsedStatusHistory = hist;
+              } catch {
+                // ignore
+              }
+              delete cf._statusHistory;
             }
             if (cf._highlights) {
               // Backward-compatibility: if user had requirements under old key
@@ -212,6 +227,8 @@ export default function Home() {
             deadlineDate: row.deadline_date || undefined,
             jobId: extractedJobId,
             cycle: cycleVal,
+            statusChangedAt: parsedStatusChangedAt,
+            statusHistory: parsedStatusHistory,
             customFields: cleanedCustomFields,
             keyRequirements: parsedRequirements,
             createdAt: row.created_at || undefined,
@@ -226,6 +243,7 @@ export default function Home() {
             appliedDate: j.appliedDate,
             url: j.url,
             jobId: j.jobId,
+            cycle: j.cycle,
             customFields: j.customFields,
           }));
           localStorage.setItem("jobtrace_cached_applications", JSON.stringify(compact));
@@ -451,17 +469,30 @@ export default function Home() {
     let interviews = 0;
     let offers = 0;
     let rejected = 0;
+    let responseDaysSum = 0;
+    let responseDaysCount = 0;
     for (let i = 0; i < filteredJobs.length; i++) {
-      const s = filteredJobs[i].status;
+      const job = filteredJobs[i];
+      const s = job.status;
       if (s === "Interview") interviews++;
       else if (s === "Offer") offers++;
       else if (s === "Rejected") rejected++;
+
+      if (job.statusChangedAt && job.appliedDate) {
+        const appliedMs = Date.parse(job.appliedDate);
+        const changedMs = Date.parse(job.statusChangedAt);
+        if (!Number.isNaN(appliedMs) && !Number.isNaN(changedMs) && changedMs >= appliedMs) {
+          responseDaysSum += (changedMs - appliedMs) / (1000 * 60 * 60 * 24);
+          responseDaysCount++;
+        }
+      }
     }
     return {
       total: filteredJobs.length,
       interviews,
       offers,
       rejected,
+      avgResponseDays: responseDaysCount > 0 ? Math.round(responseDaysSum / responseDaysCount) : null,
     };
   }, [filteredJobs]);
 
@@ -545,13 +576,31 @@ export default function Home() {
     }
   }
 
+  function buildStatusChangeUpdate(job: JobApplication | undefined, newStatus: ApplicationStatus) {
+    const nowIso = new Date().toISOString();
+    const prevHistory = job?.statusHistory || [];
+    const statusHistory: StatusHistoryEntry[] = [
+      ...prevHistory,
+      ...(prevHistory.length === 0 && job?.status && job.status !== newStatus
+        ? [{ status: job.status, at: job.appliedDate || nowIso }]
+        : []),
+      { status: newStatus, at: nowIso },
+    ];
+    return { statusChangedAt: nowIso, statusHistory };
+  }
+
   async function handleStatusChange(id: string, newStatus: ApplicationStatus) {
-    const prevStatus = jobs[id]?.status;
+    const currentJob = jobs[id];
+    const prevStatus = currentJob?.status;
+    if (prevStatus === newStatus) return;
+
+    const statusMeta = buildStatusChangeUpdate(currentJob, newStatus);
     const nextJobs = {
       ...jobs,
       [id]: {
-        ...jobs[id],
+        ...currentJob,
         status: newStatus,
+        ...statusMeta,
       },
     };
     setJobs(nextJobs);
@@ -562,17 +611,29 @@ export default function Home() {
     }
 
     try {
-      const { error } = await supabase
+      const mergedCustom: Record<string, unknown> = {
+        ...(currentJob?.customFields || {}),
+        ...(currentJob?.jobId ? { jobId: currentJob.jobId } : {}),
+        ...(currentJob?.cycle ? { cycle: currentJob.cycle } : {}),
+        ...(currentJob?.keyRequirements ? { _keyRequirements: JSON.stringify(currentJob.keyRequirements) } : {}),
+        _statusChangedAt: statusMeta.statusChangedAt,
+        _statusHistory: JSON.stringify(statusMeta.statusHistory),
+      };
+      let { error } = await supabase
         .from("applications")
-        .update({ status: newStatus })
+        .update({ status: newStatus, custom_fields: mergedCustom })
         .eq("id", id);
+
+      if (error && error.message?.includes("custom_fields")) {
+        error = (await supabase.from("applications").update({ status: newStatus }).eq("id", id)).error;
+      }
 
       if (error) {
         console.error("Error updating status in database:", error.message);
         if (prevStatus) {
           setJobs((prev) => ({
             ...prev,
-            [id]: { ...prev[id], status: prevStatus },
+            [id]: currentJob,
           }));
         }
       }
@@ -581,18 +642,23 @@ export default function Home() {
       if (prevStatus) {
         setJobs((prev) => ({
           ...prev,
-          [id]: { ...prev[id], status: prevStatus },
+          [id]: currentJob,
         }));
       }
     }
   }
 
   async function handleSaveEdit(id: string, updated: Partial<JobApplication>) {
+    const currentJob = jobs[id];
+    const statusChanged = updated.status !== undefined && updated.status !== currentJob?.status;
+    const statusMeta = statusChanged ? buildStatusChangeUpdate(currentJob, updated.status!) : null;
+
     const nextJobs = {
       ...jobs,
       [id]: {
-        ...jobs[id],
+        ...currentJob,
         ...updated,
+        ...(statusMeta || {}),
       },
     };
     setJobs(nextJobs);
@@ -614,9 +680,15 @@ export default function Home() {
       if (updated.location !== undefined) dbPayload.location = updated.location;
       if (updated.deadlineDate !== undefined) dbPayload.deadline_date = updated.deadlineDate;
 
-      if (updated.jobId !== undefined || updated.cycle !== undefined || updated.customFields !== undefined || updated.keyRequirements !== undefined) {
+      if (
+        updated.jobId !== undefined ||
+        updated.cycle !== undefined ||
+        updated.customFields !== undefined ||
+        updated.keyRequirements !== undefined ||
+        statusChanged
+      ) {
         const mergedCustom: Record<string, unknown> = {
-          ...(jobs[id]?.customFields || {}),
+          ...(currentJob?.customFields || {}),
           ...(updated.customFields || {}),
         };
         if (updated.jobId !== undefined) {
@@ -626,9 +698,18 @@ export default function Home() {
           mergedCustom.cycle = updated.cycle;
         }
         const requirementsToSave =
-          updated.keyRequirements !== undefined ? updated.keyRequirements : jobs[id]?.keyRequirements;
+          updated.keyRequirements !== undefined ? updated.keyRequirements : currentJob?.keyRequirements;
         if (requirementsToSave) {
           mergedCustom._keyRequirements = JSON.stringify(requirementsToSave);
+        }
+        if (statusMeta) {
+          mergedCustom._statusChangedAt = statusMeta.statusChangedAt;
+          mergedCustom._statusHistory = JSON.stringify(statusMeta.statusHistory);
+        } else if (currentJob?.statusChangedAt) {
+          mergedCustom._statusChangedAt = currentJob.statusChangedAt;
+          if (currentJob.statusHistory) {
+            mergedCustom._statusHistory = JSON.stringify(currentJob.statusHistory);
+          }
         }
         dbPayload.custom_fields = mergedCustom;
       }
@@ -1038,6 +1119,7 @@ export default function Home() {
           interviews={stats.interviews}
           offers={stats.offers}
           rejected={stats.rejected}
+          avgResponseDays={stats.avgResponseDays}
         />
 
         <JobForm
@@ -1095,7 +1177,7 @@ export default function Home() {
                 e.preventDefault();
                 const trimmed = newCycleInput.trim();
                 if (!trimmed) return;
-                const success = addCycle(trimmed);
+                const success = addCycle(trimmed, true);
                 if (success) {
                   setIsCreateCycleModalOpen(false);
                   setNewCycleInput("");
