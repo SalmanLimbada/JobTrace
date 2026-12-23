@@ -5,6 +5,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
+  "Cache-Control": "no-store",
 };
 
 const SYSTEM_PROMPT = `You extract job posting metadata from messy webpage text.
@@ -22,8 +23,8 @@ export async function OPTIONS() {
 
 function parseJsonObject(raw: string): Record<string, string> | null {
   if (!raw) return null;
-  const trimmed = raw.trim();
-  const match = trimmed.match(/\{[\s\S]*\}/);
+  const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
+  const match = cleaned.match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
     const parsed = JSON.parse(match[0]);
