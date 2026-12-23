@@ -76,28 +76,37 @@ export async function POST(req: NextRequest) {
 
   try {
     let rawOutput = "";
+    let upstreamStatus = 0;
+    let upstreamError = "";
 
     if (groqKey) {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${groqKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "llama-3.1-8b-instant",
-          temperature: 0,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: userPrompt },
-          ],
-        }),
-        signal: AbortSignal.timeout(4500),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        rawOutput = data?.choices?.[0]?.message?.content || "";
+      const groqModels = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+      for (const model of groqModels) {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: SYSTEM_PROMPT },
+              { role: "user", content: userPrompt },
+            ],
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        upstreamStatus = res.status;
+        if (res.ok) {
+          const data = await res.json();
+          rawOutput = data?.choices?.[0]?.message?.content || "";
+          if (rawOutput) break;
+        } else {
+          upstreamError = (await res.text()).slice(0, 300);
+        }
       }
     } else if (geminiKey) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
@@ -112,18 +121,26 @@ export async function POST(req: NextRequest) {
             responseMimeType: "application/json",
           },
         }),
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(5000),
       });
+      upstreamStatus = res.status;
       if (res.ok) {
         const data = await res.json();
         rawOutput = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      } else {
+        upstreamError = (await res.text()).slice(0, 300);
       }
     }
 
     const parsed = parseJsonObject(rawOutput);
     if (!parsed) {
       return NextResponse.json(
-        { ok: false, reason: "parse_failed" },
+        {
+          ok: false,
+          reason: "parse_failed",
+          upstreamStatus,
+          upstreamError: upstreamError || undefined,
+        },
         { headers: CORS_HEADERS }
       );
     }

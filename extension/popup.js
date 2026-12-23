@@ -2375,8 +2375,7 @@ async function notifyOpenJobTraceTabs(newJob) {
 async function refineWithAI(pageInfo) {
   try {
     const stored = await chrome.storage.local.get(["appOrigin"]);
-    const origin = (stored?.appOrigin || "").replace(/\/+$/, "");
-    if (!origin) return;
+    const origin = (stored?.appOrigin || "https://job-trace-web.vercel.app").replace(/\/+$/, "");
 
     const res = await fetch(`${origin}/api/extract-job`, {
       method: "POST",
