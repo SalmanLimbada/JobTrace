@@ -604,6 +604,22 @@ export function findDuplicateJob(
  * Returns formatted user-facing message, e.g.:
  * "This was already applied to (ID: JR26081665) [Applied: Oct 14, 2026]"
  */
+export function sortCyclesDesc(cycles: string[]): string[] {
+  const rank: Record<string, number> = { winter: 1, spring: 2, summer: 3, fall: 4, autumn: 4 };
+  const key = (name: string): number => {
+    const m = name.toLowerCase().match(/\b(winter|spring|summer|fall|autumn)\s*(\d{4})\b/);
+    if (m) return Number(m[2]) * 10 + (rank[m[1]] || 0);
+    const y = name.match(/\b(20\d{2})\b/);
+    return y ? Number(y[1]) * 10 : -1;
+  };
+  return [...cycles].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    if (kb !== ka) return kb - ka;
+    return a.localeCompare(b);
+  });
+}
+
 export function formatDuplicateMessage(
   existing: JobApplication,
   matchedId?: string | null

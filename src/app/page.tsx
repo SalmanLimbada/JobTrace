@@ -12,7 +12,7 @@ import { type TimeframeFilter, isJobInTimeframe } from "@/lib/timeframe";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
-import { extractJobIdFromUrl, getLocalDateString } from "@/lib/jobId";
+import { extractJobIdFromUrl, getLocalDateString, sortCyclesDesc } from "@/lib/jobId";
 
 const GUEST_STORAGE_KEY = "job_tracker_guest_jobs";
 
@@ -460,14 +460,14 @@ export default function Home() {
     return counts;
   }, [jobList]);
 
-  // Include both configured cycles and any cycles present on loaded applications
+  // Include both configured cycles and any cycles present on loaded applications (newest term first)
   const availableCycles = useMemo(() => {
     const set = new Set<string>(cycles);
     for (let i = 0; i < jobList.length; i++) {
       const c = jobList[i].cycle;
       if (c) set.add(c);
     }
-    return Array.from(set);
+    return sortCyclesDesc(Array.from(set));
   }, [cycles, jobList]);
 
   const filteredJobs = useMemo(() => {

@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
 import { supabase } from "@/lib/supabase";
 import { isJobInTimeframe, type TimeframeFilter } from "@/lib/timeframe";
+import { sortCyclesDesc } from "@/lib/jobId";
 import type { JobApplication, StatusHistoryEntry } from "@/types/job";
 
 const GUEST_STORAGE_KEY = "job_tracker_guest_jobs";
@@ -145,7 +146,7 @@ export default function AnalyticsPage() {
     for (const j of jobs) {
       if (j.cycle) set.add(j.cycle);
     }
-    return Array.from(set);
+    return sortCyclesDesc(Array.from(set));
   }, [cycles, jobs]);
 
   const cycleCounts = useMemo(() => {
