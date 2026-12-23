@@ -28,12 +28,28 @@ export const KNOWN_ALIAS_GROUPS: string[][] = [
 ];
 
 /**
+ * Strips leading/trailing numeric ERP or legal-entity codes emitted by ATS platforms
+ * (e.g. Workday "0000050007 Royal Bank of Canada", "104 - Acme Corp", "Acme Corp (001234)")
+ * while preserving legitimate brand names (e.g. "3M", "7-Eleven", "1Password", "500 Global").
+ */
+export function stripCompanyEntityCodes(name?: string): string {
+  if (!name || typeof name !== "string") return "";
+  return name
+    .trim()
+    .replace(/^(?:0\d{2,}|\d{4,})[\s\-–—_:|]+(?=[A-Za-z])/g, "")
+    .replace(/^\d{3,}\s*[-–—_:|]+\s*(?=[A-Za-z])/g, "")
+    .replace(/\s*(?:\(\s*\d{3,}\s*\)|[-–—_|:]\s*\d{3,})\s*$/g, "")
+    .replace(/^[\s\-–—_:|•]+|[\s\-–—_:|•]+$/g, "")
+    .trim();
+}
+
+/**
  * Normalizes a company name for fuzzy matching by removing common legal fluff,
  * recruiting/staffing noise, technology tags, and punctuation.
  */
 export function cleanCompanyForMatch(name?: string): string {
   if (!name || typeof name !== "string") return "";
-  return name
+  return stripCompanyEntityCodes(name)
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/['’]/g, "")
@@ -54,7 +70,7 @@ export function cleanCompanyForMatch(name?: string): string {
 export function getCompanyInitials(name?: string): string {
   if (!name || typeof name !== "string") return "";
   const STOP_WORDS = new Set(["of", "and", "the", "for", "in", "a", "an", "&"]);
-  const words = name
+  const words = stripCompanyEntityCodes(name)
     .replace(/[-/]/g, " ")
     .replace(/[^a-zA-Z0-9\s]/g, "")
     .trim()
@@ -106,7 +122,7 @@ export function findBestMatchingCompany(
   existingApplications: Array<{ company?: string }> = []
 ): string {
   if (!scrapedCompany || typeof scrapedCompany !== "string") return "";
-  const rawScraped = scrapedCompany.trim();
+  const rawScraped = stripCompanyEntityCodes(scrapedCompany);
   if (!rawScraped || !Array.isArray(existingApplications) || existingApplications.length === 0) {
     return rawScraped;
   }

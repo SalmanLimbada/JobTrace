@@ -1169,9 +1169,20 @@ const KNOWN_ALIAS_GROUPS = [
   ["sap", "sap se"],
 ];
 
-function cleanCompanyForMatch(name) {
+function stripCompanyEntityCodes(name) {
   if (!name || typeof name !== "string") return "";
   return name
+    .trim()
+    .replace(/^(?:0\d{2,}|\d{4,})[\s\-–—_:|]+(?=[A-Za-z])/g, "")
+    .replace(/^\d{3,}\s*[-–—_:|]+\s*(?=[A-Za-z])/g, "")
+    .replace(/\s*(?:\(\s*\d{3,}\s*\)|[-–—_|:]\s*\d{3,})\s*$/g, "")
+    .replace(/^[\s\-–—_:|•]+|[\s\-–—_:|•]+$/g, "")
+    .trim();
+}
+
+function cleanCompanyForMatch(name) {
+  if (!name || typeof name !== "string") return "";
+  return stripCompanyEntityCodes(name)
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/['’]/g, "")
@@ -1187,7 +1198,7 @@ function cleanCompanyForMatch(name) {
 function getCompanyInitials(name) {
   if (!name || typeof name !== "string") return "";
   const STOP_WORDS = new Set(["of", "and", "the", "for", "in", "a", "an", "&"]);
-  const words = name
+  const words = stripCompanyEntityCodes(name)
     .replace(/[-/]/g, " ")
     .replace(/[^a-zA-Z0-9\s]/g, "")
     .trim()
@@ -1221,7 +1232,7 @@ function areKnownAliases(name1, name2) {
 
 function findBestMatchingCompany(scrapedCompany, existingApplications = []) {
   if (!scrapedCompany || typeof scrapedCompany !== "string") return "";
-  const rawScraped = scrapedCompany.trim();
+  const rawScraped = stripCompanyEntityCodes(scrapedCompany);
   if (!rawScraped || !Array.isArray(existingApplications) || existingApplications.length === 0) {
     return rawScraped;
   }
@@ -1998,6 +2009,7 @@ async function captureActiveTab() {
     }
 
     if (companyVal) {
+      companyVal = stripCompanyEntityCodes(companyVal);
       companyVal = findBestMatchingCompany(companyVal, cachedApplications);
     }
 
