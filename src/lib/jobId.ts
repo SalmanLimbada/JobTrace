@@ -34,10 +34,21 @@ export const KNOWN_ALIAS_GROUPS: string[][] = [
  */
 export function stripCompanyEntityCodes(name?: string): string {
   if (!name || typeof name !== "string") return "";
-  return name
-    .trim()
+  let s = name.trim();
+  const hadLeadingCode =
+    /^(?:0\d{2,}|\d{4,})[\s\-–—_:|]+(?=[A-Za-z])/.test(s) ||
+    /^\d{3,}\s*[-–—_:|]+\s*(?=[A-Za-z])/.test(s) ||
+    /^\d{3}\s+(?=[A-Z][a-z])/.test(s);
+  s = s
     .replace(/^(?:0\d{2,}|\d{4,})[\s\-–—_:|]+(?=[A-Za-z])/g, "")
     .replace(/^\d{3,}\s*[-–—_:|]+\s*(?=[A-Za-z])/g, "")
+    // 3-digit Workday legal-entity codes followed by a capitalized word (e.g. "207 Altera", "101 Proofpoint")
+    // while preserving acronyms like "407 ETR"
+    .replace(/^\d{3}\s+(?=[A-Z][a-z])/g, "");
+  if (hadLeadingCode) {
+    s = s.replace(/[-_]+(?:careers?|jobs?)[-_]*\d*$/i, "");
+  }
+  return s
     .replace(/\s*(?:\(\s*\d{3,}\s*\)|[-–—_|:]\s*\d{3,})\s*$/g, "")
     .replace(/^[\s\-–—_:|•]+|[\s\-–—_:|•]+$/g, "")
     .trim();
@@ -210,9 +221,14 @@ export function findBestMatchingCompany(
   }
 
   // Sort by score (desc), then frequency (desc), then recency (latestIndex asc)
+  // Sort strong entity matches (>= 500: exact, clean, initials, known alias) by user's most-used
+  // formatting first so canonical names like "RBC" (52x) beat older "Royal Bank of Canada" (18x) rows.
   candidates.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
+    const aStrong = a.score >= 500 ? 1 : 0;
+    const bStrong = b.score >= 500 ? 1 : 0;
+    if (bStrong !== aStrong) return bStrong - aStrong;
     if (b.count !== a.count) return b.count - a.count;
+    if (b.score !== a.score) return b.score - a.score;
     return a.latestIndex - b.latestIndex;
   });
 
@@ -419,6 +435,39 @@ export function formatDateDisplay(dateStr?: string): string {
 }
 
 /**
+ * Returns true when both role titles explicitly specify a hiring year or season/start-month
+ * and they don't overlap (e.g. "May 2026" vs "May 2027", "Winter" vs "Summer").
+ */
+export function hasConflictingRoleTerm(role1?: string, role2?: string): boolean {
+  if (!role1 || !role2) return false;
+  const r1 = role1.toLowerCase();
+  const r2 = role2.toLowerCase();
+
+  const years1 = new Set(r1.match(/\b20\d{2}\b/g) || []);
+  const years2 = new Set(r2.match(/\b20\d{2}\b/g) || []);
+  if (years1.size > 0 && years2.size > 0) {
+    let sharedYear = false;
+    for (const y of years1) {
+      if (years2.has(y)) { sharedYear = true; break; }
+    }
+    if (!sharedYear) return true;
+  }
+
+  const seasonRe = /\b(winter|spring|summer|fall|autumn|jan(?:uary)?|may|sept(?:ember)?)\b/g;
+  const s1 = new Set((r1.match(seasonRe) || []).map((t) => (t === "autumn" ? "fall" : t.slice(0, 3))));
+  const s2 = new Set((r2.match(seasonRe) || []).map((t) => (t === "autumn" ? "fall" : t.slice(0, 3))));
+  if (s1.size > 0 && s2.size > 0) {
+    let sharedSeason = false;
+    for (const s of s1) {
+      if (s2.has(s)) { sharedSeason = true; break; }
+    }
+    if (!sharedSeason) return true;
+  }
+
+  return false;
+}
+
+/**
  * Checks whether target job matches an existing job application.
  */
 export function isDuplicateJob(
@@ -450,6 +499,9 @@ export function isDuplicateJob(
   const tRole = cleanRole(target.role);
   const eRole = cleanRole(existing.role);
   if (tRole && eRole && tRole !== eRole) {
+    return false;
+  }
+  if (hasConflictingRoleTerm(target.role, existing.role)) {
     return false;
   }
 

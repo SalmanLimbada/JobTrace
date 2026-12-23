@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   extractJobIdFromUrl,
   getEffectiveJobId,
+  hasConflictingRoleTerm,
   isDuplicateJob,
   findDuplicateJob,
   formatDuplicateMessage,
@@ -233,6 +234,48 @@ assert.equal(
     }
   ),
   true
+);
+
+// Term/year conflict check (e.g. IBM May 2026 vs May 2027)
+assert.equal(
+  hasConflictingRoleTerm(
+    "Data Services Developer Intern (May 2027 - 8 Months)",
+    "Data Services Developer Intern (May 2026 - 4 month - Toronto or Ottawa)"
+  ),
+  true
+);
+assert.equal(
+  hasConflictingRoleTerm(
+    "Software Engineer Intern (Winter 2027)",
+    "Software Engineer Intern (Summer 2027)"
+  ),
+  true
+);
+assert.equal(
+  hasConflictingRoleTerm(
+    "Software Engineer Intern (Summer 2027)",
+    "Software Engineer Intern (Summer 2027 - Toronto)"
+  ),
+  false
+);
+assert.equal(
+  isDuplicateJob(
+    {
+      company: "IBM",
+      role: "Data Services Developer Intern (May 2027 - 8 Months)",
+      url: "https://careers.ibm.com/en_US/careers/ApplicationMethods?jobId=148465",
+      appliedDate: "2026-12-22",
+    },
+    {
+      id: "ibm-1",
+      company: "IBM",
+      role: "Data Services Developer Intern (May 2026 - 4 month - Toronto or Ottawa)",
+      url: "https://careers.ibm.com/en_US/careers/JobDetail?jobId=86164",
+      appliedDate: "2026-01-16",
+      status: "Applied",
+    }
+  ),
+  false
 );
 
 // 4. Duplicate message formatting

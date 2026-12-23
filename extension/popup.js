@@ -1171,10 +1171,19 @@ const KNOWN_ALIAS_GROUPS = [
 
 function stripCompanyEntityCodes(name) {
   if (!name || typeof name !== "string") return "";
-  return name
-    .trim()
+  let s = name.trim();
+  const hadLeadingCode =
+    /^(?:0\d{2,}|\d{4,})[\s\-–—_:|]+(?=[A-Za-z])/.test(s) ||
+    /^\d{3,}\s*[-–—_:|]+\s*(?=[A-Za-z])/.test(s) ||
+    /^\d{3}\s+(?=[A-Z][a-z])/.test(s);
+  s = s
     .replace(/^(?:0\d{2,}|\d{4,})[\s\-–—_:|]+(?=[A-Za-z])/g, "")
     .replace(/^\d{3,}\s*[-–—_:|]+\s*(?=[A-Za-z])/g, "")
+    .replace(/^\d{3}\s+(?=[A-Z][a-z])/g, "");
+  if (hadLeadingCode) {
+    s = s.replace(/[-_]+(?:careers?|jobs?)[-_]*\d*$/i, "");
+  }
+  return s
     .replace(/\s*(?:\(\s*\d{3,}\s*\)|[-–—_|:]\s*\d{3,})\s*$/g, "")
     .replace(/^[\s\-–—_:|•]+|[\s\-–—_:|•]+$/g, "")
     .trim();
@@ -1302,12 +1311,44 @@ function findBestMatchingCompany(scrapedCompany, existingApplications = []) {
   }
 
   candidates.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
+    const aStrong = a.score >= 500 ? 1 : 0;
+    const bStrong = b.score >= 500 ? 1 : 0;
+    if (bStrong !== aStrong) return bStrong - aStrong;
     if (b.count !== a.count) return b.count - a.count;
+    if (b.score !== a.score) return b.score - a.score;
     return a.latestIndex - b.latestIndex;
   });
 
   return candidates[0].name;
+}
+
+function hasConflictingRoleTerm(role1, role2) {
+  if (!role1 || !role2) return false;
+  const r1 = String(role1).toLowerCase();
+  const r2 = String(role2).toLowerCase();
+
+  const years1 = new Set(r1.match(/\b20\d{2}\b/g) || []);
+  const years2 = new Set(r2.match(/\b20\d{2}\b/g) || []);
+  if (years1.size > 0 && years2.size > 0) {
+    let sharedYear = false;
+    for (const y of years1) {
+      if (years2.has(y)) { sharedYear = true; break; }
+    }
+    if (!sharedYear) return true;
+  }
+
+  const seasonRe = /\b(winter|spring|summer|fall|autumn|jan(?:uary)?|may|sept(?:ember)?)\b/g;
+  const s1 = new Set((r1.match(seasonRe) || []).map((t) => (t === "autumn" ? "fall" : t.slice(0, 3))));
+  const s2 = new Set((r2.match(seasonRe) || []).map((t) => (t === "autumn" ? "fall" : t.slice(0, 3))));
+  if (s1.size > 0 && s2.size > 0) {
+    let sharedSeason = false;
+    for (const s of s1) {
+      if (s2.has(s)) { sharedSeason = true; break; }
+    }
+    if (!sharedSeason) return true;
+  }
+
+  return false;
 }
 
 function findDuplicateJob(target, existingList) {
@@ -1350,7 +1391,16 @@ function findDuplicateJob(target, existingList) {
           return { job: existing, matchType: "exact" };
         }
       } else {
-        // Distinct Job IDs = different requisitions. If company & role match, it's a similar opening.
+        // Distinct Job IDs = different requisitions. Only warn as similar if within 90 days AND same term/year.
+        if (eDate) {
+          const diffDays = getDaysBetween(tDate, eDate);
+          if (diffDays !== null && diffDays > MAX_DUPLICATE_DAYS) {
+            continue;
+          }
+        }
+        if (hasConflictingRoleTerm(target.role, existing.role)) {
+          continue;
+        }
         const compMatch = tComp && eComp && (
           tComp === eComp ||
           (tComp.length >= 3 && eComp.length >= 3 && (tComp.includes(eComp) || eComp.includes(tComp))) ||
@@ -1368,7 +1418,10 @@ function findDuplicateJob(target, existingList) {
       }
     }
 
-    // 3. Exact Company + Role match (within MAX_DUPLICATE_DAYS)
+    // 3. Exact Company + Role match (within MAX_DUPLICATE_DAYS and same term/year)
+    if (hasConflictingRoleTerm(target.role, existing.role)) {
+      continue;
+    }
     const compMatch = tComp && eComp && (
       tComp === eComp ||
       (tComp.length >= 3 && eComp.length >= 3 && (tComp.includes(eComp) || eComp.includes(tComp))) ||

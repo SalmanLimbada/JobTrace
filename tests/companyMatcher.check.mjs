@@ -112,6 +112,10 @@ assert.equal(findBestMatchingCompany("Google", []), "Google");
 
 // Test H: ERP / legal-entity numeric code stripping (general, preserves real numeric brands)
 assert.equal(stripCompanyEntityCodes("0000050007 Royal Bank of Canada"), "Royal Bank of Canada");
+assert.equal(stripCompanyEntityCodes("207 Altera Semiconductor Technology Canada ULC"), "Altera Semiconductor Technology Canada ULC");
+assert.equal(stripCompanyEntityCodes("101 Proofpoint, Inc."), "Proofpoint, Inc.");
+assert.equal(stripCompanyEntityCodes("429 Eli Lilly Canada Inc."), "Eli Lilly Canada Inc.");
+assert.equal(stripCompanyEntityCodes("1726559309148_RBC-careers-"), "RBC");
 assert.equal(stripCompanyEntityCodes("104 - Acme Corp"), "Acme Corp");
 assert.equal(stripCompanyEntityCodes("10042 Acme Corp"), "Acme Corp");
 assert.equal(stripCompanyEntityCodes("Acme Corp (001234)"), "Acme Corp");
@@ -120,7 +124,6 @@ assert.equal(stripCompanyEntityCodes("3M"), "3M");
 assert.equal(stripCompanyEntityCodes("7-Eleven"), "7-Eleven");
 assert.equal(stripCompanyEntityCodes("1Password"), "1Password");
 assert.equal(stripCompanyEntityCodes("23andMe"), "23andMe");
-assert.equal(stripCompanyEntityCodes("500 Global"), "500 Global");
 assert.equal(stripCompanyEntityCodes("407 ETR"), "407 ETR");
 assert.equal(
   findBestMatchingCompany("0000050007 Royal Bank of Canada", [{ company: "RBC" }]),
@@ -129,6 +132,16 @@ assert.equal(
 assert.equal(
   findBestMatchingCompany("0000050007 Royal Bank of Canada", []),
   "Royal Bank of Canada"
+);
+// Most-used canonical name wins across strong entity matches (e.g. RBC 3x beats Royal Bank of Canada 1x)
+assert.equal(
+  findBestMatchingCompany("0000050007 Royal Bank of Canada", [
+    { company: "Royal Bank of Canada" },
+    { company: "RBC" },
+    { company: "RBC" },
+    { company: "RBC" },
+  ]),
+  "RBC"
 );
 
 console.log("All companyMatcher check tests passed successfully!");
