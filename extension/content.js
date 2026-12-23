@@ -31,7 +31,10 @@
         } catch (e) {}
       }
 
-      const payload = { appOrigin: window.location.origin };
+      const payload = {};
+      if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+        payload.appOrigin = window.location.origin;
+      }
       if (stdCols) {
         try { payload.standardColumns = JSON.parse(stdCols); } catch (e) {}
       }

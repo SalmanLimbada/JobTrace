@@ -2375,16 +2375,26 @@ async function notifyOpenJobTraceTabs(newJob) {
 async function refineWithAI(pageInfo) {
   try {
     const stored = await chrome.storage.local.get(["appOrigin"]);
-    const origin = (stored?.appOrigin || "https://job-trace-web.vercel.app").replace(/\/+$/, "");
+    const savedOrigin = (stored?.appOrigin || "").replace(/\/+$/, "");
+    const origin =
+      savedOrigin && !/localhost|127\.0\.0\.1/i.test(savedOrigin)
+        ? savedOrigin
+        : "https://job-trace-web.vercel.app";
 
     const res = await fetch(`${origin}/api/extract-job`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pageInfo)
     });
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.warn("[JobTrace AI] HTTP", res.status);
+      return;
+    }
     const json = await res.json();
-    if (!json?.ok) return;
+    if (!json?.ok) {
+      console.warn("[JobTrace AI] skipped:", json);
+      return;
+    }
 
     const companyInput = document.getElementById("company");
     const roleInput = document.getElementById("role");
