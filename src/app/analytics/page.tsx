@@ -3,16 +3,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Navbar from "@/components/Navbar";
 import SankeyDiagram from "@/components/SankeyDiagram";
+import TimeframeFilterBar from "@/components/TimeframeFilter";
 import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
 import { supabase } from "@/lib/supabase";
-import { isJobInTimeframe, type TimeframeFilter } from "@/lib/timeframe";
 import { sortCyclesDesc } from "@/lib/jobId";
+import { isJobInTimeframe, type TimeframeFilter } from "@/lib/timeframe";
 import type { JobApplication, StatusHistoryEntry } from "@/types/job";
 
 const GUEST_STORAGE_KEY = "job_tracker_guest_jobs";
 
-type SimpleTimeframe = "all" | "30d" | "90d";
+function getTimeframeLabel(tf: TimeframeFilter): string {
+  switch (tf.preset) {
+    case "7d": return "Last 7 Days";
+    case "30d": return "Last 30 Days";
+    case "90d": return "Last 90 Days";
+    case "year": return "This Year";
+    case "custom":
+      if (tf.startDate && tf.endDate) return `${tf.startDate} to ${tf.endDate}`;
+      if (tf.startDate) return `From ${tf.startDate}`;
+      if (tf.endDate) return `Until ${tf.endDate}`;
+      return "Custom Range";
+    default: return "All Time";
+  }
+}
 
 function formatPct(num: number, denom: number): string {
   if (denom <= 0) return "0%";
@@ -20,12 +34,12 @@ function formatPct(num: number, denom: number): string {
   return pct > 0 && pct < 1 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
-function getBucketKey(dateStr: string, mode: SimpleTimeframe): string {
+function getBucketKey(dateStr: string, tf: TimeframeFilter): string {
   if (!dateStr) return "";
-  if (mode === "all") {
+  if (tf.preset === "all" || tf.preset === "year") {
     return dateStr.slice(0, 7); // YYYY-MM
   }
-  // Group by Monday week start for 30D / 90D
+  // Group by Monday week start for shorter/custom ranges
   const d = new Date(`${dateStr.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr.slice(0, 10);
   const day = d.getDay();
@@ -35,9 +49,9 @@ function getBucketKey(dateStr: string, mode: SimpleTimeframe): string {
   return monday.toISOString().slice(0, 10);
 }
 
-function formatBucketLabel(key: string, mode: SimpleTimeframe): string {
+function formatBucketLabel(key: string, tf: TimeframeFilter): string {
   if (!key) return "";
-  if (mode === "all") {
+  if (tf.preset === "all" || tf.preset === "year") {
     const [y, m] = key.split("-");
     const d = new Date(Number(y), Number(m) - 1, 1);
     return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
@@ -49,14 +63,17 @@ function formatBucketLabel(key: string, mode: SimpleTimeframe): string {
 export default function AnalyticsPage() {
   const { user, isLoading: isAuthLoading } = useAuth();
   const { cycles, activeCycle, theme } = useSettings();
+  const userId = user?.id;
 
   const [selectedCycle, setSelectedCycle] = useState<string>("All");
   const [didInitCycle, setDidInitCycle] = useState(false);
-  const [tf, setTf] = useState<SimpleTimeframe>("all");
+  const [timeframe, setTimeframe] = useState<TimeframeFilter>({ preset: "all" });
   const [jobs, setJobs] = useState<JobApplication[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCycleOpen, setIsCycleOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const hasLoadedRef = useRef(false);
+  const loadedUserIdRef = useRef<string | undefined>(undefined);
 
   // Sync default cycle once from user's activeCycle
   useEffect(() => {
@@ -77,8 +94,16 @@ export default function AnalyticsPage() {
   }, [isCycleOpen]);
 
   const fetchAllJobs = useCallback(async () => {
-    setIsLoading(true);
-    if (!user) {
+    // Only show blocking loader on very first load or account switch — never on tab refocus
+    if (loadedUserIdRef.current !== userId) {
+      loadedUserIdRef.current = userId;
+      hasLoadedRef.current = false;
+    }
+    if (!hasLoadedRef.current) {
+      setIsLoading(true);
+    }
+
+    if (!userId) {
       try {
         const raw = localStorage.getItem(GUEST_STORAGE_KEY);
         const parsed = raw ? (JSON.parse(raw) as Record<string, JobApplication>) : {};
@@ -86,6 +111,7 @@ export default function AnalyticsPage() {
       } catch {
         setJobs([]);
       }
+      hasLoadedRef.current = true;
       setIsLoading(false);
       return;
     }
@@ -132,15 +158,15 @@ export default function AnalyticsPage() {
       });
       setJobs(mapped);
     } finally {
+      hasLoadedRef.current = true;
       setIsLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
     if (!isAuthLoading) fetchAllJobs();
   }, [isAuthLoading, fetchAllJobs]);
 
-  // All available cycles (configured + any cycle present in rows)
   const allCycles = useMemo(() => {
     const set = new Set<string>(cycles);
     for (const j of jobs) {
@@ -157,16 +183,15 @@ export default function AnalyticsPage() {
     return counts;
   }, [jobs]);
 
+  const cycleJobs = useMemo(() => {
+    if (!selectedCycle || selectedCycle === "All") return jobs;
+    return jobs.filter((j) => j.cycle === selectedCycle);
+  }, [jobs, selectedCycle]);
+
   const filteredJobs = useMemo(() => {
-    const byCycle =
-      !selectedCycle || selectedCycle === "All"
-        ? jobs
-        : jobs.filter((j) => j.cycle === selectedCycle);
-    if (tf === "all") return byCycle;
-    const filterObj: TimeframeFilter =
-      tf === "30d" ? { preset: "30d" } : { preset: "90d" };
-    return byCycle.filter((j) => isJobInTimeframe(j.appliedDate, filterObj));
-  }, [jobs, selectedCycle, tf]);
+    if (timeframe.preset === "all") return cycleJobs;
+    return cycleJobs.filter((j) => isJobInTimeframe(j.appliedDate, timeframe));
+  }, [cycleJobs, timeframe]);
 
   const summary = useMemo(() => {
     const total = filteredJobs.length;
@@ -207,7 +232,7 @@ export default function AnalyticsPage() {
   const timelineData = useMemo(() => {
     const buckets = new Map<string, number>();
     for (const j of filteredJobs) {
-      const k = getBucketKey(j.appliedDate, tf);
+      const k = getBucketKey(j.appliedDate, timeframe);
       if (!k) continue;
       buckets.set(k, (buckets.get(k) || 0) + 1);
     }
@@ -216,7 +241,7 @@ export default function AnalyticsPage() {
       .slice(-14);
     const max = entries.reduce((m, [, c]) => Math.max(m, c), 0);
     return { entries, max };
-  }, [filteredJobs, tf]);
+  }, [filteredJobs, timeframe]);
 
   const topCompanies = useMemo(() => {
     const map = new Map<
@@ -247,7 +272,7 @@ export default function AnalyticsPage() {
   }, [filteredJobs]);
 
   const cycleLabel = selectedCycle === "All" || !selectedCycle ? "All Cycles" : selectedCycle;
-  const timeframeLabel = tf === "all" ? "All Time" : tf === "30d" ? "Last 30 Days" : "Last 90 Days";
+  const timeframeLabel = getTimeframeLabel(timeframe);
 
   return (
     <div className="min-h-screen bg-[#0d1117] text-[#c9d1d9] flex flex-col">
@@ -255,7 +280,7 @@ export default function AnalyticsPage() {
 
       <main className="p-3 sm:p-8 max-w-7xl mx-auto w-full flex-1 space-y-6">
         {/* Header Row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#f0f6fc]">
               Analytics
@@ -317,27 +342,12 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          {/* Timeframe toggle */}
-          <div className="inline-flex items-center bg-[#161b22] border border-[#30363d] rounded-lg p-0.5 text-xs self-start sm:self-auto">
-            {([
-              { id: "all", label: "All Time" },
-              { id: "30d", label: "30D" },
-              { id: "90d", label: "90D" },
-            ] as const).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setTf(opt.id)}
-                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                  tf === opt.id
-                    ? "bg-[#21262d] text-[#f0f6fc]"
-                    : "text-[#8b949e] hover:text-[#c9d1d9]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <TimeframeFilterBar
+            value={timeframe}
+            onChange={setTimeframe}
+            totalCount={cycleJobs.length}
+            filteredCount={filteredJobs.length}
+          />
         </div>
 
         {isLoading ? (
@@ -347,7 +357,6 @@ export default function AnalyticsPage() {
           </div>
         ) : (
           <>
-            {/* Sankey Diagram */}
             <SankeyDiagram
               jobs={filteredJobs}
               cycleLabel={cycleLabel}
@@ -405,14 +414,15 @@ export default function AnalyticsPage() {
 
             {/* Bottom Grid: Applications Over Time & Top Companies */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Applications Over Time */}
               <div className="rounded-xl border border-[#30363d] bg-[#161b22] p-4 sm:p-5">
                 <div className="mb-4">
                   <h3 className="text-sm font-semibold text-[#f0f6fc]">
                     Applications Over Time
                   </h3>
                   <p className="text-xs text-[#8b949e] mt-0.5">
-                    {tf === "all" ? "Grouped by month" : "Grouped by week"}
+                    {timeframe.preset === "all" || timeframe.preset === "year"
+                      ? "Grouped by month"
+                      : "Grouped by week"}
                   </p>
                 </div>
 
@@ -426,7 +436,7 @@ export default function AnalyticsPage() {
                         <div
                           key={key}
                           className="flex-1 flex flex-col items-center justify-end h-full min-w-0 group"
-                          title={`${formatBucketLabel(key, tf)}: ${count} applications`}
+                          title={`${formatBucketLabel(key, timeframe)}: ${count} applications`}
                         >
                           <span className="text-[9px] font-mono text-[#8b949e] group-hover:text-[#f0f6fc] mb-1 transition-colors">
                             {count}
@@ -438,7 +448,7 @@ export default function AnalyticsPage() {
                             />
                           </div>
                           <span className="text-[9px] text-[#8b949e] mt-1.5 truncate max-w-full">
-                            {formatBucketLabel(key, tf)}
+                            {formatBucketLabel(key, timeframe)}
                           </span>
                         </div>
                       );
@@ -447,7 +457,6 @@ export default function AnalyticsPage() {
                 )}
               </div>
 
-              {/* Top Companies */}
               <div className="rounded-xl border border-[#30363d] bg-[#161b22] p-4 sm:p-5">
                 <div className="mb-4">
                   <h3 className="text-sm font-semibold text-[#f0f6fc]">

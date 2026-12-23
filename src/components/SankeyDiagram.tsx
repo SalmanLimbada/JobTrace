@@ -27,18 +27,14 @@ interface SankeyLink {
   target: string;
   value: number;
   color: string;
-  sy: number;
-  sh: number;
-  ty: number;
-  th: number;
   path: string;
 }
 
-const NODE_W = 14;
+const NODE_W = 10;
 const VB_W = 960;
-const VB_H = 420;
+const VB_H = 440;
 const PAD_TOP = 54;
-const PAD_BOTTOM = 28;
+const PAD_BOTTOM = 34;
 const PAD_LEFT = 24;
 const PAD_RIGHT = 28;
 const COL_GAP = (VB_W - PAD_LEFT - PAD_RIGHT - NODE_W) / 3;
@@ -64,7 +60,6 @@ function getStageColor(name: string, idx: number): string {
 function getProgressedStage(job: JobApplication): string | null {
   const s = (job.status || "").trim();
   if (job.statusHistory && job.statusHistory.length > 0) {
-    // Prefer the furthest non-Applied, non-Rejected, non-Other stage seen in history
     const candidates = job.statusHistory
       .map((h) => (h.status || "").trim())
       .filter((st) => st && st !== "Applied" && st !== "Rejected" && st !== "Other" && st !== "Withdrawn" && st !== "Role Closed");
@@ -86,28 +81,31 @@ function getProgressedStage(job: JobApplication): string | null {
   return s;
 }
 
+/**
+ * Layouts a column of nodes with a clean vertical gap and a soft minimum height
+ * so small stages (e.g. 1 offer, 2 assessments) stay readable without dwarfing major counts.
+ */
 function layoutColumn(
   defs: Array<{ id: string; label: string; count: number; color: string }>,
   col: number,
-  usableH: number,
-  gap: number
+  topY: number,
+  maxH: number,
+  gap: number,
+  minH = 14
 ): SankeyNode[] {
   const nonZero = defs.filter((d) => d.count > 0);
   if (nonZero.length === 0) return [];
   const totalGap = gap * (nonZero.length - 1);
-  const availH = Math.max(40, usableH - totalGap);
-  const minH = 18;
+  const availH = Math.max(36, maxH - totalGap);
   const totalCount = nonZero.reduce((sum, d) => sum + d.count, 0);
 
-  // Give tiny counts a readable minimum height while preserving proportions for larger nodes
   const rawHeights = nonZero.map((d) => Math.max(minH, (d.count / totalCount) * availH));
   const rawSum = rawHeights.reduce((a, b) => a + b, 0);
-  const scale = rawSum > 0 ? availH / rawSum : 1;
-  const heights = rawHeights.map((h) => Math.max(minH * 0.75, h * scale));
+  const scale = rawSum > availH ? availH / rawSum : 1;
+  const heights = rawHeights.map((h) => Math.max(Math.min(minH, 10), h * scale));
 
-  const finalSum = heights.reduce((a, b) => a + b, 0) + totalGap;
-  let y = PAD_TOP + (usableH - finalSum) / 2;
   const x = PAD_LEFT + col * COL_GAP;
+  let y = topY;
 
   return nonZero.map((d, i) => {
     const h = heights[i];
@@ -115,6 +113,12 @@ function layoutColumn(
     y += h + gap;
     return node;
   });
+}
+
+function formatPctLabel(count: number, total: number): string {
+  if (total <= 0) return "0%";
+  const pct = (count / total) * 100;
+  return pct > 0 && pct < 1 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
 export default function SankeyDiagram({
@@ -132,10 +136,17 @@ export default function SankeyDiagram({
   const textPrimary = isDark ? "#f0f6fc" : "#1f2328";
   const textMuted = isDark ? "#8b949e" : "#656d76";
 
-  const { nodes, links, stageCounts, total } = useMemo(() => {
+  const { nodes, links, heardBackCount, total, hasStage2, hasStage3 } = useMemo(() => {
     const totalCount = jobs.length;
     if (totalCount === 0) {
-      return { nodes: [] as SankeyNode[], links: [] as SankeyLink[], stageCounts: null, total: 0 };
+      return {
+        nodes: [] as SankeyNode[],
+        links: [] as SankeyLink[],
+        heardBackCount: 0,
+        total: 0,
+        hasStage2: false,
+        hasStage3: false,
+      };
     }
 
     let noResponse = 0;
@@ -146,7 +157,6 @@ export default function SankeyDiagram({
     let rejectedAfterProg = 0;
     let stillActive = 0;
 
-    // Link maps
     const stageToFinal = new Map<string, { offer: number; rejected: number; active: number }>();
 
     for (const job of jobs) {
@@ -158,7 +168,6 @@ export default function SankeyDiagram({
         else if (s === "Other" || s === "Withdrawn" || s === "Role Closed") otherClosed++;
         else noResponse++;
       } else {
-        // Group Offer-only directly into "Interview" visual stage if no earlier stage recorded
         const midStage = progStage === "Offer" ? "Interview" : progStage;
         stageMap.set(midStage, (stageMap.get(midStage) || 0) + 1);
 
@@ -182,26 +191,34 @@ export default function SankeyDiagram({
     const heardBack = totalCount - noResponse - directRejected - otherClosed;
     const usableH = VB_H - PAD_TOP - PAD_BOTTOM;
 
+    // Reference-style vertical order: success path flows UP (Heard Back at TOP),
+    // Rejected in the middle, No Response at the bottom.
     const col0 = layoutColumn(
       [{ id: "apps", label: "Applications", count: totalCount, color: "#58a6ff" }],
       0,
-      usableH,
-      20
+      PAD_TOP + 6,
+      usableH - 12,
+      0,
+      40
     );
 
     const col1 = layoutColumn(
       [
-        { id: "no_resp", label: "No Response", count: noResponse, color: "#6e7681" },
+        { id: "heard", label: "Heard Back", count: heardBack, color: "#d29922" },
         { id: "direct_rej", label: "Rejected", count: directRejected, color: "#f85149" },
         { id: "other", label: "Other / Closed", count: otherClosed, color: "#8b949e" },
-        { id: "heard", label: "Heard Back", count: heardBack, color: "#d29922" },
+        { id: "no_resp", label: "No Response", count: noResponse, color: "#6e7681" },
       ],
       1,
-      usableH,
-      24
+      PAD_TOP + 6,
+      usableH - 12,
+      26,
+      20
     );
 
+    // Keep evaluation stages compact in the upper half so flows branch cleanly upward & right like SankeyMATIC
     const stageEntries = Array.from(stageMap.entries()).sort((a, b) => b[1] - a[1]);
+    const upperBandH = Math.min(usableH * 0.56, Math.max(150, stageEntries.length * 64));
     const col2 = layoutColumn(
       stageEntries.map(([name, count], i) => ({
         id: `stage:${name}`,
@@ -210,25 +227,29 @@ export default function SankeyDiagram({
         color: getStageColor(name, i),
       })),
       2,
-      usableH,
-      26
+      PAD_TOP + 6,
+      upperBandH,
+      28,
+      18
     );
 
+    const finalDefs = [
+      { id: "final:offer", label: "Offer", count: offers, color: "#3fb950" },
+      { id: "final:active", label: "Still Active", count: stillActive, color: "#58a6ff" },
+      { id: "final:rej", label: "Rejected After Stage", count: rejectedAfterProg, color: "#f85149" },
+    ];
     const col3 = layoutColumn(
-      [
-        { id: "final:offer", label: "Offer", count: offers, color: "#3fb950" },
-        { id: "final:active", label: "Still Active", count: stillActive, color: "#58a6ff" },
-        { id: "final:rej", label: "Rejected After Stage", count: rejectedAfterProg, color: "#f85149" },
-      ],
+      finalDefs,
       3,
-      usableH,
-      28
+      PAD_TOP + 12,
+      upperBandH * 0.88,
+      32,
+      18
     );
 
     const allNodes = [...col0, ...col1, ...col2, ...col3];
     const nodeById = new Map(allNodes.map((n) => [n.id, n]));
 
-    // Track cursor positions inside each node for clean non-overlapping ribbons
     const outOffset = new Map<string, number>();
     const inOffset = new Map<string, number>();
     const rawLinks: Array<{ source: string; target: string; value: number; color: string }> = [];
@@ -272,7 +293,7 @@ export default function SankeyDiagram({
         const sy1 = sy0 + sh;
         const ty0 = tgt.y + tOff;
         const ty1 = ty0 + th;
-        const cx = (x0 + x1) / 2;
+        const cx = x0 + (x1 - x0) * 0.5;
 
         const path = [
           `M ${x0} ${sy0}`,
@@ -288,10 +309,6 @@ export default function SankeyDiagram({
           target: l.target,
           value: l.value,
           color: l.color,
-          sy: sy0,
-          sh,
-          ty: ty0,
-          th,
           path,
         };
       })
@@ -300,8 +317,10 @@ export default function SankeyDiagram({
     return {
       nodes: allNodes,
       links: builtLinks,
-      stageCounts: { noResponse, directRejected, heardBack, offers },
+      heardBackCount: heardBack,
       total: totalCount,
+      hasStage2: col2.length > 0,
+      hasStage3: col3.length > 0,
     };
   }, [jobs]);
 
@@ -377,10 +396,10 @@ export default function SankeyDiagram({
   }
 
   const stageHeaders = [
-    { label: "STAGE 1: APPLICATIONS", x: PAD_LEFT },
-    { label: "STAGE 2: RESPONSE", x: PAD_LEFT + COL_GAP },
-    { label: "STAGE 3: EVALUATION", x: PAD_LEFT + COL_GAP * 2 },
-    { label: "STAGE 4: OUTCOME", x: PAD_LEFT + COL_GAP * 3 },
+    { label: "APPLICATIONS", x: PAD_LEFT, anchor: "start" as const, show: total > 0 },
+    { label: "RESPONSE", x: PAD_LEFT + COL_GAP, anchor: "start" as const, show: total > 0 },
+    { label: "STAGE", x: PAD_LEFT + COL_GAP * 2, anchor: "start" as const, show: hasStage2 },
+    { label: "OUTCOME", x: PAD_LEFT + COL_GAP * 3 + NODE_W, anchor: "end" as const, show: hasStage3 },
   ];
 
   const hoveredLink = hoveredId ? links.find((l) => l.id === hoveredId) : null;
@@ -395,9 +414,7 @@ export default function SankeyDiagram({
           </h2>
           <p className="text-xs text-[#8b949e] mt-0.5">
             {total} total {total === 1 ? "application" : "applications"} in {cycleLabel}
-            {stageCounts && stageCounts.heardBack > 0
-              ? ` · ${stageCounts.heardBack} heard back`
-              : ""}
+            {heardBackCount > 0 ? ` · ${heardBackCount} heard back` : ""}
           </p>
         </div>
 
@@ -452,23 +469,27 @@ export default function SankeyDiagram({
             className="w-full min-w-[680px] h-auto select-none"
             style={{ background: "transparent" }}
           >
-            {/* Stage headers */}
-            {stageHeaders.map((h) => (
-              <text
-                key={h.label}
-                x={h.x}
-                y={22}
-                fill={textMuted}
-                fontSize="10"
-                fontWeight="600"
-                letterSpacing="0.06em"
-                fontFamily="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
-              >
-                {h.label}
-              </text>
-            ))}
+            {/* Crisp stage headers (Stage 4 right-aligned so it never clips) */}
+            {stageHeaders.map(
+              (h) =>
+                h.show && (
+                  <text
+                    key={h.label}
+                    x={h.x}
+                    y={24}
+                    textAnchor={h.anchor}
+                    fill={textMuted}
+                    fontSize="10"
+                    fontWeight="600"
+                    letterSpacing="0.08em"
+                    fontFamily="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+                  >
+                    {h.label}
+                  </text>
+                )
+            )}
 
-            {/* Links */}
+            {/* Smooth SankeyMATIC-style ribbons */}
             {links.map((link) => {
               const isHighlighted =
                 hoveredId === link.id ||
@@ -480,7 +501,7 @@ export default function SankeyDiagram({
                   key={link.id}
                   d={link.path}
                   fill={link.color}
-                  fillOpacity={isHighlighted ? 0.55 : isDimmed ? 0.1 : 0.34}
+                  fillOpacity={isHighlighted ? 0.58 : isDimmed ? 0.08 : 0.36}
                   className="transition-opacity duration-150 cursor-pointer"
                   onMouseEnter={() => setHoveredId(link.id)}
                   onMouseLeave={() => setHoveredId(null)}
@@ -488,7 +509,7 @@ export default function SankeyDiagram({
               );
             })}
 
-            {/* Nodes */}
+            {/* Clean flat bars & inline labels */}
             {nodes.map((node) => {
               const isDimmed =
                 hoveredId !== null &&
@@ -500,11 +521,13 @@ export default function SankeyDiagram({
                 );
               const labelX = node.col === 3 ? node.x - 10 : node.x + NODE_W + 10;
               const anchor = node.col === 3 ? "end" : "start";
-              const pct = total > 0 ? ((node.count / total) * 100).toFixed(node.count / total < 0.01 ? 1 : 0) : "0";
+              const cy = node.y + node.h / 2;
+              const pct = formatPctLabel(node.count, total);
+
               return (
                 <g
                   key={node.id}
-                  opacity={isDimmed ? 0.35 : 1}
+                  opacity={isDimmed ? 0.32 : 1}
                   className="transition-opacity duration-150 cursor-pointer"
                   onMouseEnter={() => setHoveredId(node.id)}
                   onMouseLeave={() => setHoveredId(null)}
@@ -514,30 +537,30 @@ export default function SankeyDiagram({
                     y={node.y}
                     width={NODE_W}
                     height={node.h}
-                    rx={4}
+                    rx={2}
                     fill={node.color}
                   />
                   <text
                     x={labelX}
-                    y={node.y + node.h / 2 - 4}
+                    y={cy - 3}
                     textAnchor={anchor}
                     fill={textPrimary}
-                    fontSize="12"
+                    fontSize="12.5"
                     fontWeight="600"
                     fontFamily="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
                   >
-                    {node.label}
+                    {node.label}: {node.count}
                   </text>
                   <text
                     x={labelX}
-                    y={node.y + node.h / 2 + 11}
+                    y={cy + 12}
                     textAnchor={anchor}
                     fill={textMuted}
-                    fontSize="11"
+                    fontSize="10.5"
                     fontWeight="500"
                     fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                   >
-                    {node.count} ({pct}%)
+                    {pct}
                   </text>
                 </g>
               );
@@ -552,23 +575,15 @@ export default function SankeyDiagram({
                   {nodes.find((n) => n.id === hoveredLink.source)?.label} →{" "}
                   {nodes.find((n) => n.id === hoveredLink.target)?.label}
                 </strong>
-                : {hoveredLink.value} applications (
-                {((hoveredLink.value / total) * 100).toFixed(
-                  hoveredLink.value / total < 0.01 ? 1 : 0
-                )}
-                %)
+                : {hoveredLink.value} applications ({formatPctLabel(hoveredLink.value, total)})
               </span>
             ) : hoveredNode ? (
               <span>
                 <strong className="text-[#f0f6fc]">{hoveredNode.label}</strong>:{" "}
-                {hoveredNode.count} applications (
-                {((hoveredNode.count / total) * 100).toFixed(
-                  hoveredNode.count / total < 0.01 ? 1 : 0
-                )}
-                %)
+                {hoveredNode.count} applications ({formatPctLabel(hoveredNode.count, total)})
               </span>
             ) : (
-              <span>Hover any node or flow to inspect counts and percentages.</span>
+              <span>Hover any bar or flow to highlight counts and percentages.</span>
             )}
           </div>
         </div>
