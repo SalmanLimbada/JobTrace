@@ -52,7 +52,10 @@ create policy "Users can update own applications" on applications
 create policy "Users can delete own applications" on applications
   for delete using (auth.uid() = user_id or user_id is null);
 
--- Allow extension / anon quick-add inserts
+-- Extension / anon quick-add insert policy.
+-- NOTE: Once all users have reloaded the updated extension (which sends their Supabase auth token),
+-- tighten this by dropping "Allow quick add insert" so only authenticated owners can insert:
+--   drop policy if exists "Allow quick add insert" on applications;
 drop policy if exists "Allow quick add insert" on applications;
 create policy "Allow quick add insert" on applications
   for insert with check (true);

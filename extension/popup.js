@@ -1468,21 +1468,23 @@ function checkDuplicate() {
     const { job: dup, matchType } = dupResult;
     const proofDate = formatDateDisplay(dup.appliedDate || dup.applied_date);
     const displayId = getEffectiveJobId(dup);
+    const dupCycle = dup.cycle || dup.customFields?.cycle || dup.custom_fields?.cycle || "";
+    const cycleSuffix = dupCycle ? ` in ${dupCycle}` : "";
     const titleSpan = duplicateBanner.querySelector(".duplicate-banner-title span");
 
     if (matchType === "exact") {
       if (titleSpan) titleSpan.textContent = "Already Applied";
       if (displayId) {
-        duplicateBannerText.textContent = `You applied to this exact posting on ${proofDate} (ID: ${displayId}).`;
+        duplicateBannerText.textContent = `You applied to this exact posting${cycleSuffix} on ${proofDate} (ID: ${displayId}).`;
       } else {
-        duplicateBannerText.textContent = `You applied to this exact posting on ${proofDate}.`;
+        duplicateBannerText.textContent = `You applied to this exact posting${cycleSuffix} on ${proofDate}.`;
       }
       if (saveBtn) {
         saveBtn.textContent = "Already Applied — Save Anyway";
       }
     } else {
       if (titleSpan) titleSpan.textContent = "Possible Duplicate";
-      duplicateBannerText.textContent = `You previously applied for ${dup.role || "this role"} at ${dup.company || "this company"} on ${proofDate}.`;
+      duplicateBannerText.textContent = `You previously applied for ${dup.role || "this role"} at ${dup.company || "this company"}${cycleSuffix} on ${proofDate}.`;
       if (saveBtn && !saveBtn.disabled) {
         saveBtn.textContent = "Save to JobTrace";
       }
@@ -2176,11 +2178,13 @@ async function submitApplication() {
   }
 
   try {
+    const storedAuth = await chrome.storage.local.get(["authToken"]);
+    const bearer = storedAuth?.authToken || CONFIG.SUPABASE_ANON_KEY;
     const response = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/applications`, {
       method: "POST",
       headers: {
         "apikey": CONFIG.SUPABASE_ANON_KEY,
-        "Authorization": `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
+        "Authorization": `Bearer ${bearer}`,
         "Content-Type": "application/json",
         "Prefer": "return=minimal"
       },

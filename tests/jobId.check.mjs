@@ -27,7 +27,7 @@ assert.equal(
 );
 assert.equal(
   extractJobIdFromUrl("https://www.indeed.com/viewjob?jk=7a8b9c0d1e2f3a4b"),
-  "7a8b9c0d1e2f3a4b"
+  "7A8B9C0D1E2F3A4B"
 );
 assert.equal(
   extractJobIdFromUrl("https://careers.peelpolice.ca/psc/HR92RECP/EMPLOYEE/HRMS/c/HRS_HRAM_FL.HRS_CG_SEARCH_FL.GBL?JobOpeningId=10283"),

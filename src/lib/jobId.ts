@@ -610,9 +610,11 @@ export function formatDuplicateMessage(
 ): string {
   const displayId = matchedId || getEffectiveJobId(existing);
   const displayDate = formatDateDisplay(existing.appliedDate);
+  const cycleName = existing.cycle || existing.customFields?.cycle;
+  const cycleLabel = cycleName ? ` in ${cycleName}` : "";
 
   if (displayId) {
-    return `This was already applied to (ID: ${displayId}) [Applied: ${displayDate}]`;
+    return `This was already applied to${cycleLabel} (ID: ${displayId}) [Applied: ${displayDate}]`;
   }
-  return `This was already applied to [Applied: ${displayDate}]`;
+  return `This was already applied to${cycleLabel} [Applied: ${displayDate}]`;
 }
