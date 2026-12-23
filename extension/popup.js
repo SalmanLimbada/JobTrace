@@ -2178,18 +2178,57 @@ async function submitApplication() {
   }
 
   try {
+    const postApp = async (bearer) =>
+      fetch(`${CONFIG.SUPABASE_URL}/rest/v1/applications`, {
+        method: "POST",
+        headers: {
+          "apikey": CONFIG.SUPABASE_ANON_KEY,
+          "Authorization": `Bearer ${bearer}`,
+          "Content-Type": "application/json",
+          "Prefer": "return=minimal"
+        },
+        body: JSON.stringify(payload)
+      });
+
     const storedAuth = await chrome.storage.local.get(["authToken"]);
-    const bearer = storedAuth?.authToken || CONFIG.SUPABASE_ANON_KEY;
-    const response = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/applications`, {
-      method: "POST",
-      headers: {
-        "apikey": CONFIG.SUPABASE_ANON_KEY,
-        "Authorization": `Bearer ${bearer}`,
-        "Content-Type": "application/json",
-        "Prefer": "return=minimal"
-      },
-      body: JSON.stringify(payload)
-    });
+    let bearer = storedAuth?.authToken || CONFIG.SUPABASE_ANON_KEY;
+    let response = await postApp(bearer);
+
+    // If the cached Supabase JWT expired (401), try refreshing it once from an open JobTrace tab
+    if (response.status === 401) {
+      try {
+        const tabs = await chrome.tabs.query({});
+        for (const t of tabs) {
+          if (!t.id || !t.url) continue;
+          if (/localhost|127\.0\.0\.1|jobtrace|job-trace|vercel\.app/i.test(t.url)) {
+            const [res] = await chrome.scripting.executeScript({
+              target: { tabId: t.id },
+              func: () => {
+                for (let i = 0; i < localStorage.length; i++) {
+                  const k = localStorage.key(i);
+                  if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
+                    try {
+                      return JSON.parse(localStorage.getItem(k) || "{}")?.access_token || null;
+                    } catch { return null; }
+                  }
+                }
+                return null;
+              }
+            });
+            if (res?.result && res.result !== bearer) {
+              bearer = res.result;
+              chrome.storage.local.set({ authToken: bearer });
+              response = await postApp(bearer);
+              break;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    if (response.status === 401) {
+      throw new Error("AUTH_EXPIRED");
+    }
 
     if (!response.ok) {
       const errTxt = await response.text();
@@ -2219,7 +2258,9 @@ async function submitApplication() {
     }, 500);
   } catch (err) {
     console.error("Save error:", err);
-    statusMsg.textContent = "Error saving. Check database connection.";
+    statusMsg.textContent = err?.message === "AUTH_EXPIRED"
+      ? "Session expired — refresh your JobTrace tab and retry."
+      : "Error saving. Check database connection.";
     statusMsg.className = "status-msg error";
     saveBtn.disabled = false;
     saveBtn.textContent = "Save to JobTrace";

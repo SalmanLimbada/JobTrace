@@ -832,6 +832,33 @@ export default function Home() {
     }
   }
 
+  function buildCustomFieldsForDb(
+    job: Partial<JobApplication> | undefined,
+    overrides?: { cycle?: string | null; customFields?: Record<string, string> }
+  ): Record<string, unknown> {
+    const merged: Record<string, unknown> = {
+      ...(job?.customFields || {}),
+      ...(overrides?.customFields || {}),
+    };
+    if (job?.jobId && !merged.jobId) merged.jobId = job.jobId;
+    const cycleVal = overrides && "cycle" in overrides ? overrides.cycle : job?.cycle;
+    if (cycleVal) {
+      merged.cycle = cycleVal;
+    } else if (overrides && "cycle" in overrides) {
+      delete merged.cycle;
+    }
+    if (job?.keyRequirements && job.keyRequirements.length > 0) {
+      merged._keyRequirements = JSON.stringify(job.keyRequirements);
+    }
+    if (job?.statusChangedAt) {
+      merged._statusChangedAt = job.statusChangedAt;
+    }
+    if (job?.statusHistory && job.statusHistory.length > 0) {
+      merged._statusHistory = JSON.stringify(job.statusHistory);
+    }
+    return merged;
+  }
+
   async function handleImportJobs(newJobsMap: Record<string, JobApplication>) {
     const jobArray = Object.values(newJobsMap);
     if (jobArray.length === 0) return;
@@ -861,7 +888,7 @@ export default function Home() {
         salary: job.salary || "",
         location: job.location || "",
         deadline_date: job.deadlineDate || "",
-        custom_fields: job.customFields || {},
+        custom_fields: buildCustomFieldsForDb(job),
         created_at: new Date(baseTime + idx * 10).toISOString(),
       }));
 
@@ -941,14 +968,9 @@ export default function Home() {
         await Promise.all(
           chunk.map(async (id) => {
             const currentJob = jobs[id];
-            const mergedCustom: Record<string, unknown> = {
-              ...(currentJob?.customFields || {}),
-            };
-            if (targetCycle) {
-              mergedCustom.cycle = targetCycle;
-            } else {
-              delete mergedCustom.cycle;
-            }
+            const mergedCustom = buildCustomFieldsForDb(currentJob, {
+              cycle: targetCycle || null,
+            });
             return supabase
               .from("applications")
               .update({ custom_fields: mergedCustom })

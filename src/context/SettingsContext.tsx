@@ -1028,6 +1028,44 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
+  const migrateCycleInSupabase = useCallback(
+    async (oldCycle: string, newCycle?: string) => {
+      if (!user) return;
+      try {
+        const { data, error } = await supabase
+          .from("applications")
+          .select("id, custom_fields")
+          .eq("user_id", user.id)
+          .filter("custom_fields->>cycle", "eq", oldCycle);
+        if (error || !data || data.length === 0) return;
+
+        const targetCycle = newCycle && newCycle !== "All" ? newCycle : null;
+        const CHUNK_SIZE = 25;
+        for (let i = 0; i < data.length; i += CHUNK_SIZE) {
+          const chunk = data.slice(i, i + CHUNK_SIZE);
+          await Promise.all(
+            chunk.map(async (row) => {
+              const cf =
+                row.custom_fields && typeof row.custom_fields === "object"
+                  ? { ...(row.custom_fields as Record<string, unknown>) }
+                  : {};
+              if (targetCycle) cf.cycle = targetCycle;
+              else delete cf.cycle;
+              await supabase
+                .from("applications")
+                .update({ custom_fields: cf })
+                .eq("id", row.id)
+                .eq("user_id", user.id);
+            })
+          );
+        }
+      } catch (err) {
+        console.error("Failed to migrate cycle in database:", err);
+      }
+    },
+    [user]
+  );
+
   const renameCycle = (oldName: string, newName: string): boolean => {
     const trimmed = newName.trim();
     if (!trimmed) return false;
@@ -1071,6 +1109,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch {}
+
+    // Migrate existing applications in Supabase if authenticated
+    void migrateCycleInSupabase(oldName, trimmed);
 
     // Notify listeners to update active jobs
     try {
@@ -1121,6 +1162,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch {}
+
+    // Migrate existing applications in Supabase if authenticated
+    void migrateCycleInSupabase(name, reassignTo);
 
     try {
       window.dispatchEvent(
