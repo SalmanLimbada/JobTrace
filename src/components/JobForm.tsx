@@ -30,8 +30,9 @@ interface JobFormProps {
 }
 
 export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormProps) {
-  const { customFields, statuses, standardColumns, columnOrder, activeCycle } = useSettings();
+  const { customFields, statuses, standardColumns, columnOrder, activeCycle, shortcuts } = useSettings();
 
+  const [isExpanded, setIsExpanded] = useState(false);
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [url, setUrl] = useState("");
@@ -45,6 +46,28 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
       setStatus(statuses[0]);
     }
   }, [statuses, status]);
+
+  useEffect(() => {
+    function handleKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() === (shortcuts.addJob || "n").toLowerCase()) {
+        e.preventDefault();
+        setIsExpanded(true);
+        setTimeout(() => {
+          document.getElementById("new-job-company-input")?.focus();
+        }, 20);
+      }
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [shortcuts.addJob]);
 
   function handleFieldValueChange(id: string, val: string) {
     setFieldValues((prev) => ({ ...prev, [id]: val }));
@@ -175,7 +198,7 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
             key="status"
             value={status}
             onChange={(e) => setStatus(e.target.value as ApplicationStatus)}
-            className="bg-zinc-950 border border-zinc-800 text-zinc-100 text-xs rounded-lg px-3 py-2.5 outline-none focus:border-zinc-500 transition-colors cursor-pointer"
+            className="w-full bg-zinc-950 border border-zinc-800 text-zinc-100 text-xs rounded-lg px-3 py-2.5 outline-none focus:border-zinc-500 transition-colors cursor-pointer"
           >
             {statuses.map((s) => (
               <option key={s} value={s} className={`font-medium ${getStatusOptionClass(s)}`}>
@@ -252,8 +275,36 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
     }
   }
 
+  if (!isExpanded) {
+    return (
+      <div className="mb-4 sm:mb-5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setIsExpanded(true);
+            setTimeout(() => {
+              document.getElementById("new-job-company-input")?.focus();
+            }, 20);
+          }}
+          className="inline-flex items-center gap-2 bg-[#238636] hover:bg-[#2ea043] text-white font-semibold text-xs px-4 py-2 rounded-lg transition-colors cursor-pointer shadow-xs"
+        >
+          <span className="text-sm font-bold leading-none">+</span>
+          <span>Add Application</span>
+          <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 text-[10px] font-mono font-medium rounded bg-black/20 text-white/85">
+            {(shortcuts.addJob || "n").toUpperCase()}
+          </kbd>
+        </button>
+        {activeCycle && activeCycle !== "All" && activeCycle !== "__untagged__" && (
+          <span className="text-[11px] text-[#8b949e]">
+            New apps auto-tag to <strong className="text-[#c9d1d9]">{activeCycle}</strong>
+          </span>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <section className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-3.5 sm:p-5 mb-6 sm:mb-8 shadow-sm">
+    <section className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-3.5 sm:p-5 mb-5 sm:mb-6 shadow-sm">
       <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2.5 sm:mb-3">
         Add New Application
       </h2>
@@ -290,13 +341,29 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
-          {orderedFormColIds.map((colId) => renderField(colId))}
+          {orderedFormColIds.map((colId) => {
+            const isFullRowOrphan =
+              orderedFormColIds.length % 6 === 1 &&
+              colId === orderedFormColIds[orderedFormColIds.length - 1];
+            return (
+              <div key={colId} className={isFullRowOrphan ? "sm:col-span-2 md:col-span-3 xl:col-span-6" : ""}>
+                {renderField(colId)}
+              </div>
+            );
+          })}
         </div>
 
-        <div className="flex items-center justify-center pt-0.5">
+        <div className="flex items-center justify-center gap-2.5 pt-0.5">
+          <button
+            type="button"
+            onClick={() => setIsExpanded(false)}
+            className="text-xs text-[#8b949e] hover:text-[#f0f6fc] px-4 py-2.5 rounded-lg border border-[#30363d] hover:bg-[#21262d] transition-colors cursor-pointer h-[38px]"
+          >
+            Cancel
+          </button>
           <button
             type="submit"
-            className="w-full sm:w-auto bg-zinc-100 hover:bg-white text-zinc-900 font-semibold text-xs px-5 py-2.5 rounded-lg transition-colors cursor-pointer shadow-sm hover:shadow h-[38px] flex items-center justify-center gap-1.5 whitespace-nowrap min-w-[120px]"
+            className="w-full sm:w-auto bg-[#238636] hover:bg-[#2ea043] text-white font-semibold text-xs px-5 py-2.5 rounded-lg transition-colors cursor-pointer shadow-xs h-[38px] flex items-center justify-center gap-1.5 whitespace-nowrap min-w-[120px]"
           >
             <span className="text-sm font-bold leading-none">+</span>
             <span>Add Job</span>

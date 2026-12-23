@@ -670,7 +670,7 @@ export default function JobTable({
         return (
           <td key={colId} className="p-2.5 sm:p-3 text-zinc-300 min-w-[180px] max-w-[380px]">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-medium text-zinc-100 break-words">{job.role}</span>
+              <span className="font-medium text-zinc-100 break-words line-clamp-2" title={job.role}>{job.role}</span>
               {extensionSettings?.extractRequirements &&
                 extensionSettings?.requirementsDisplay === "drawer" &&
                 job.keyRequirements &&
@@ -952,7 +952,7 @@ export default function JobTable({
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="Search company, role, job ID (e.g. JR111568), or URL..."
+              placeholder="Search company, role, ID, or URL..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -1472,7 +1472,7 @@ export default function JobTable({
       {(!isMounted || !isMobileScreen || mobileView === "table") && (
         <div className={`${mobileView === "cards" ? "hidden sm:block" : "block"} overflow-x-auto rounded-none sm:rounded-xl border-y sm:border border-zinc-800 bg-zinc-900/20 shadow-sm -mx-3 sm:mx-0`}>
           <table className="w-full text-left">
-            <thead className="bg-zinc-900/90 text-zinc-400 text-xs uppercase font-medium border-b border-zinc-800">
+            <thead className="sticky top-14 z-20 bg-zinc-900/95 backdrop-blur-xs text-zinc-400 text-xs uppercase font-medium border-b border-zinc-800">
               <tr className="border-l-2 border-l-transparent">
                 <th className={`${showRowNumbers ? "w-11 px-1.5 sm:px-2" : "w-8 p-0"} text-center font-mono text-[11px]`}>
                   {showRowNumbers ? "#" : ""}

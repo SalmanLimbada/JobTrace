@@ -406,8 +406,21 @@ html[data-theme="light"] .scroll-nav-dock > * + * {
   border-color: #e1e4e8 !important;
 }
 
+/* --- KPI & Scroll Contrast Polish in Light Mode --- */
+html[data-theme="light"] .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html[data-theme="light"] .text-emerald-400 {
+  color: #15803d !important;
+}
+
+html[data-theme="light"] .text-red-400 {
+  color: #b91c1c !important;
+}
+
 html[data-theme="light"] .scroll-nav-btn {
-  color: #57606a !important;
+  color: #24292f !important;
 }
 
 html[data-theme="light"] .scroll-nav-btn:hover:not(:disabled) {
@@ -420,7 +433,7 @@ html[data-theme="light"] .scroll-nav-btn:active:not(:disabled) {
 }
 
 html[data-theme="light"] .scroll-nav-btn:disabled {
-  color: #d0d7de !important;
+  color: #afb8c1 !important;
 }
 
 
