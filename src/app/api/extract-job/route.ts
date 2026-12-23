@@ -32,6 +32,46 @@ function parseJsonObject(raw: string): Record<string, string> | null {
   return null;
 }
 
+let cachedGroqModel: string | null = null;
+
+async function callGroqChat(groqKey: string, model: string, userPrompt: string) {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${groqKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userPrompt },
+      ],
+    }),
+    signal: AbortSignal.timeout(5000),
+  });
+  return res;
+}
+
+async function discoverGroqModels(groqKey: string): Promise<string[]> {
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${groqKey}` },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const list: Array<{ id?: string; active?: boolean }> = Array.isArray(json?.data) ? json.data : [];
+    const blocked = /whisper|tts|orpheus|playai|guard|embed|rerank|compound|allam/i;
+    return list
+      .filter((m) => m?.id && m.active !== false && !blocked.test(m.id))
+      .map((m) => String(m.id));
+  } catch {
+    return [];
+  }
+}
+
 export async function POST(req: NextRequest) {
   const groqKey = process.env.GROQ_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
@@ -80,32 +120,48 @@ export async function POST(req: NextRequest) {
     let upstreamError = "";
 
     if (groqKey) {
-      const groqModels = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
-      for (const model of groqModels) {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${groqKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model,
-            temperature: 0,
-            response_format: { type: "json_object" },
-            messages: [
-              { role: "system", content: SYSTEM_PROMPT },
-              { role: "user", content: userPrompt },
-            ],
-          }),
-          signal: AbortSignal.timeout(5000),
-        });
+      const tried = new Set<string>();
+      const initialModels = [
+        ...(cachedGroqModel ? [cachedGroqModel] : []),
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+      ];
+
+      for (const model of initialModels) {
+        if (tried.has(model)) continue;
+        tried.add(model);
+        const res = await callGroqChat(groqKey, model, userPrompt);
         upstreamStatus = res.status;
         if (res.ok) {
           const data = await res.json();
           rawOutput = data?.choices?.[0]?.message?.content || "";
-          if (rawOutput) break;
+          if (rawOutput) {
+            cachedGroqModel = model;
+            break;
+          }
         } else {
           upstreamError = (await res.text()).slice(0, 300);
+        }
+      }
+
+      // Self-heal: if hardcoded model IDs aren't available on this Groq account, query /v1/models
+      if (!rawOutput) {
+        const discovered = await discoverGroqModels(groqKey);
+        for (const model of discovered.slice(0, 4)) {
+          if (tried.has(model)) continue;
+          tried.add(model);
+          const res = await callGroqChat(groqKey, model, userPrompt);
+          upstreamStatus = res.status;
+          if (res.ok) {
+            const data = await res.json();
+            rawOutput = data?.choices?.[0]?.message?.content || "";
+            if (rawOutput) {
+              cachedGroqModel = model;
+              break;
+            }
+          } else {
+            upstreamError = (await res.text()).slice(0, 300);
+          }
         }
       }
     } else if (geminiKey) {
