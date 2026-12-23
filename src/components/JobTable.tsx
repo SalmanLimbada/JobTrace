@@ -944,10 +944,10 @@ export default function JobTable({
   }
 
   return (
-    <div>
-      {/* Search & Status Filter Toolbar */}
-      <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between mb-4">
-        <div className="flex items-center gap-2 flex-1 max-w-lg">
+    <div className="rounded-none sm:rounded-xl border-y sm:border border-[#30363d] bg-[#161b22] shadow-sm -mx-3 sm:mx-0">
+      {/* Search & Status Filter Toolbar (inside the same card as the table) */}
+      <div className="flex flex-col md:flex-row gap-2.5 md:gap-3 items-stretch md:items-center justify-between px-3 sm:px-4 py-3 border-b border-[#30363d]">
+        <div className="flex items-center gap-2 flex-1 max-w-md">
           <div className="relative flex-1">
             <input
               ref={searchInputRef}
@@ -961,7 +961,7 @@ export default function JobTable({
                   setSearchQuery("");
                 }
               }}
-              className="w-full bg-zinc-900 border border-zinc-700 text-zinc-100 placeholder-zinc-500 text-sm rounded px-3 pr-9 py-2 outline-none focus:border-zinc-400"
+              className="w-full h-[38px] bg-[#0d1117] border border-[#30363d] text-zinc-100 placeholder-zinc-500 text-xs rounded-lg px-3 pr-9 outline-none focus:border-[#58a6ff] transition-colors"
             />
             {searchQuery && (
               <button
@@ -989,10 +989,10 @@ export default function JobTable({
               title="Import or export applications"
               aria-label="Table actions"
               aria-expanded={isActionsOpen}
-              className={`h-[38px] w-[38px] rounded border border-zinc-700 transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
+              className={`h-[38px] w-[38px] rounded-lg border border-[#30363d] transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
                 isActionsOpen
-                  ? "bg-zinc-800 text-white border-zinc-500"
-                  : "bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white"
+                  ? "bg-[#21262d] text-white border-[#58a6ff]/60"
+                  : "bg-[#0d1117] hover:bg-[#21262d] text-zinc-300 hover:text-white"
               }`}
             >
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
@@ -1107,10 +1107,10 @@ export default function JobTable({
           </div>
         ) : (
           /* Segmented Status Pill Bar with iOS Sliding Frosted Glass Thumb */
-          <div className="w-full md:w-auto overflow-x-auto no-scrollbar pb-1 md:pb-0 -mx-1 px-1 sm:mx-0 sm:px-0">
+          <div className="w-full md:w-auto md:ml-auto overflow-x-auto no-scrollbar pb-1 md:pb-0 -mx-1 px-1 sm:mx-0 sm:px-0">
             <div
               ref={pillTrackRef}
-              className="filter-toggle-track relative inline-flex items-center bg-[#0d1117] border border-[#30363d] rounded-lg p-1 min-w-max shadow-inner gap-0.5 shrink-0"
+              className="filter-toggle-track relative inline-flex items-center bg-[#0d1117] border border-[#30363d] rounded-lg p-1 min-w-max h-[38px] shadow-inner gap-0.5 shrink-0"
             >
               {/* iOS-Style Sliding Frosted Glass Thumb */}
               <div
@@ -1470,9 +1470,9 @@ export default function JobTable({
 
       {/* Table Container */}
       {(!isMounted || !isMobileScreen || mobileView === "table") && (
-        <div className={`${mobileView === "cards" ? "hidden sm:block" : "block"} overflow-x-auto rounded-none sm:rounded-xl border-y sm:border border-zinc-800 bg-zinc-900/20 shadow-sm -mx-3 sm:mx-0`}>
+        <div className={`${mobileView === "cards" ? "hidden sm:block" : "block"} overflow-x-auto`}>
           <table className="w-full text-left">
-            <thead className="sticky top-14 z-20 bg-zinc-900/95 backdrop-blur-xs text-zinc-400 text-xs uppercase font-medium border-b border-zinc-800">
+            <thead className="bg-[#161b22] text-zinc-400 text-xs uppercase font-medium border-b border-[#30363d]">
               <tr className="border-l-2 border-l-transparent">
                 <th className={`${showRowNumbers ? "w-11 px-1.5 sm:px-2" : "w-8 p-0"} text-center font-mono text-[11px]`}>
                   {showRowNumbers ? "#" : ""}
@@ -1633,7 +1633,7 @@ export default function JobTable({
 
       {/* Progressive loading indicator & Sentinel */}
       {sortedJobs.length > INITIAL_BATCH && (
-        <div className="flex items-center justify-between text-xs text-[#8b949e] py-3 px-1 border-t border-zinc-800/60 mt-2">
+        <div className="flex items-center justify-between text-xs text-[#8b949e] py-3 px-4 border-t border-[#30363d]">
           <span>
             Showing {Math.min(visibleCount, sortedJobs.length)} of {sortedJobs.length} applications
           </span>
