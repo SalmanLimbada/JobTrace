@@ -62,6 +62,7 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
 
   const navLinks = [
     { href: "/", label: "Tracker" },
+    { href: "/analytics", label: "Analytics" },
     { href: "/extension", label: "Extension" },
     { href: "/settings", label: "Settings" },
   ];
