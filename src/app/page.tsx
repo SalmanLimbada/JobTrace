@@ -460,6 +460,16 @@ export default function Home() {
     return counts;
   }, [jobList]);
 
+  // Include both configured cycles and any cycles present on loaded applications
+  const availableCycles = useMemo(() => {
+    const set = new Set<string>(cycles);
+    for (let i = 0; i < jobList.length; i++) {
+      const c = jobList[i].cycle;
+      if (c) set.add(c);
+    }
+    return Array.from(set);
+  }, [cycles, jobList]);
+
   const filteredJobs = useMemo(() => {
     if (timeframe.preset === "all") return cycleFilteredJobs;
     return cycleFilteredJobs.filter((j) => isJobInTimeframe(j.appliedDate, timeframe));
@@ -1050,7 +1060,7 @@ export default function Home() {
                       <span className="font-mono text-[10px] text-[#8b949e]">{cycleJobCounts["All"] || 0}</span>
                     </button>
 
-                    {cycles.map((c) => {
+                    {availableCycles.map((c) => {
                       const isSelected = activeCycle === c;
                       const count = cycleJobCounts[c] || 0;
 
