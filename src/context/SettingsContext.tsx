@@ -5,6 +5,7 @@ import type { CustomFieldDefinition, CustomFieldType } from "@/types/job";
 import type { TimeframeFilter } from "@/lib/timeframe";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
+import { sortCyclesDesc } from "@/lib/jobId";
 
 export type AppTheme = "dark" | "light";
 
@@ -158,6 +159,7 @@ interface SettingsContextType {
   activeCycle: string;
   setActiveCycle: (cycle: string) => void;
   addCycle: (name: string, makeActive?: boolean) => boolean;
+  registerCycles: (names: string[]) => void;
   renameCycle: (oldName: string, newName: string) => boolean;
   deleteCycle: (name: string, reassignTo?: string) => boolean;
   cloudSyncStatus: CloudSyncStatus;
@@ -350,8 +352,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         try { localStorage.setItem(STORAGE_TIMEFRAME_KEY, JSON.stringify(cloudData.timeframe)); } catch {}
       }
       if (Array.isArray(cloudData.cycles)) {
-        setCyclesState(cloudData.cycles);
-        try { localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(cloudData.cycles)); } catch {}
+        const merged = sortCyclesDesc(Array.from(new Set(cloudData.cycles.filter(Boolean))));
+        setCyclesState(merged);
+        try { localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(merged)); } catch {}
       }
       if (typeof cloudData.activeCycle === "string") {
         setActiveCycleState(cloudData.activeCycle);
@@ -382,15 +385,37 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           }
         } catch {}
       }
-      // Cycles
+      // Cycles (merge any cycles found in cached applications so Settings always matches Dashboard/Analytics)
+      const cycleSet = new Set<string>();
       const savedCycles = localStorage.getItem(STORAGE_CYCLES_KEY);
       if (savedCycles) {
         try {
           const parsed = JSON.parse(savedCycles);
           if (Array.isArray(parsed)) {
-            setCyclesState(parsed);
+            parsed.forEach((c) => {
+              if (typeof c === "string" && c.trim() && c.trim().toLowerCase() !== "all") {
+                cycleSet.add(c.trim());
+              }
+            });
           }
         } catch {}
+      }
+      const cachedAppsRaw = localStorage.getItem("jobtrace_cached_applications");
+      if (cachedAppsRaw) {
+        try {
+          const parsedApps = JSON.parse(cachedAppsRaw);
+          if (Array.isArray(parsedApps)) {
+            parsedApps.forEach((app: { cycle?: string; customFields?: { cycle?: string } }) => {
+              const c = (app?.cycle || app?.customFields?.cycle || "").trim();
+              if (c && c.toLowerCase() !== "all") cycleSet.add(c);
+            });
+          }
+        } catch {}
+      }
+      if (cycleSet.size > 0) {
+        const sorted = sortCyclesDesc(Array.from(cycleSet));
+        setCyclesState(sorted);
+        try { localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(sorted)); } catch {}
       }
       const savedActiveCycle = localStorage.getItem(STORAGE_ACTIVE_CYCLE_KEY);
       if (savedActiveCycle) {
@@ -941,6 +966,36 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     void syncToCloud({ activeCycle: cycle });
   };
 
+  const registerCycles = useCallback((names: string[]) => {
+    const incoming = names
+      .map((n) => (typeof n === "string" ? n.trim() : ""))
+      .filter((n) => n.length > 0 && n.toLowerCase() !== "all");
+    if (incoming.length === 0) return;
+
+    setCyclesState((prev) => {
+      const existingLower = new Set(prev.map((c) => c.toLowerCase()));
+      const additions = Array.from(new Set(incoming)).filter((n) => !existingLower.has(n.toLowerCase()));
+      if (additions.length === 0) {
+        const sortedPrev = sortCyclesDesc(prev);
+        if (sortedPrev.every((c, i) => c === prev[i])) return prev;
+        return sortedPrev;
+      }
+
+      const next = sortCyclesDesc([...prev, ...additions]);
+      latestSettingsRef.current = { ...latestSettingsRef.current, cycles: next };
+      try {
+        localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(next));
+        localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, new Date().toISOString());
+        window.dispatchEvent(new Event("jobtrace_settings_updated"));
+      } catch {}
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+      }
+      void syncToCloud({ cycles: next });
+      return next;
+    });
+  }, [syncToCloud]);
+
   const addCycle = (name: string, makeActive: boolean = false): boolean => {
     const trimmed = name.trim();
     if (!trimmed) return false;
@@ -948,7 +1003,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const exists = cycles.some((c) => c.toLowerCase() === trimmed.toLowerCase());
     if (exists) return false;
 
-    const next = [...cycles, trimmed];
+    const next = sortCyclesDesc([...cycles, trimmed]);
     setCyclesState(next);
     if (makeActive) {
       setActiveCycleState(trimmed);
@@ -1119,6 +1174,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         activeCycle,
         setActiveCycle,
         addCycle,
+        registerCycles,
         renameCycle,
         deleteCycle,
         applySettings,

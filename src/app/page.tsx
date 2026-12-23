@@ -18,7 +18,7 @@ const GUEST_STORAGE_KEY = "job_tracker_guest_jobs";
 
 export default function Home() {
   const { user, isLoading: isAuthLoading } = useAuth();
-  const { timeframe, setTimeframe, cycles, activeCycle, setActiveCycle, addCycle } = useSettings();
+  const { timeframe, setTimeframe, cycles, activeCycle, setActiveCycle, addCycle, registerCycles } = useSettings();
   const [isCycleDropdownOpen, setIsCycleDropdownOpen] = useState(false);
   const [isCreateCycleModalOpen, setIsCreateCycleModalOpen] = useState(false);
   const [newCycleInput, setNewCycleInput] = useState("");
@@ -469,6 +469,16 @@ export default function Home() {
     }
     return sortCyclesDesc(Array.from(set));
   }, [cycles, jobList]);
+
+  // Keep Settings & Chrome extension in sync with any cycles found on loaded applications
+  useEffect(() => {
+    const found: string[] = [];
+    for (let i = 0; i < jobList.length; i++) {
+      const c = jobList[i].cycle;
+      if (c) found.push(c);
+    }
+    if (found.length > 0) registerCycles(found);
+  }, [jobList, registerCycles]);
 
   const filteredJobs = useMemo(() => {
     if (timeframe.preset === "all") return cycleFilteredJobs;

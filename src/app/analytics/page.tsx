@@ -62,7 +62,7 @@ function formatBucketLabel(key: string, tf: TimeframeFilter): string {
 
 export default function AnalyticsPage() {
   const { user, isLoading: isAuthLoading } = useAuth();
-  const { cycles, activeCycle, theme } = useSettings();
+  const { cycles, activeCycle, theme, registerCycles } = useSettings();
   const userId = user?.id;
 
   const [selectedCycle, setSelectedCycle] = useState<string>("All");
@@ -174,6 +174,11 @@ export default function AnalyticsPage() {
     }
     return sortCyclesDesc(Array.from(set));
   }, [cycles, jobs]);
+
+  useEffect(() => {
+    const found = jobs.map((j) => j.cycle).filter((c): c is string => Boolean(c));
+    if (found.length > 0) registerCycles(found);
+  }, [jobs, registerCycles]);
 
   const cycleCounts = useMemo(() => {
     const counts: Record<string, number> = { All: jobs.length };
