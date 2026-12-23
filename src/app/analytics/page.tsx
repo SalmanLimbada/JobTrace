@@ -213,7 +213,8 @@ export default function AnalyticsPage() {
         (s && s !== "Applied" && s !== "Other" && s !== "Withdrawn" && s !== "Role Closed") ||
         hist.some((h) => h && h !== "Applied");
       if (progressed) heardBack++;
-      if (s === "Interview" || hist.includes("Interview")) interviews++;
+      // Keep KPI card aligned with SankeyDiagram (Offers passed through an interview stage)
+      if (s === "Interview" || s === "Offer" || hist.includes("Interview")) interviews++;
       if (s === "Offer" || hist.includes("Offer")) offers++;
       if (j.statusChangedAt && j.appliedDate) {
         const a = Date.parse(j.appliedDate);
@@ -241,9 +242,34 @@ export default function AnalyticsPage() {
       if (!k) continue;
       buckets.set(k, (buckets.get(k) || 0) + 1);
     }
-    const entries = Array.from(buckets.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .slice(-14);
+
+    // Fill in zero-count months so timeline gaps (e.g. May/June/Nov) aren't hidden
+    let entries: Array<[string, number]>;
+    if ((timeframe.preset === "all" || timeframe.preset === "year") && buckets.size > 1) {
+      const sortedKeys = Array.from(buckets.keys()).sort((a, b) => a.localeCompare(b));
+      const [startY, startM] = sortedKeys[0].split("-").map(Number);
+      const [endY, endM] = sortedKeys[sortedKeys.length - 1].split("-").map(Number);
+      const filled: Array<[string, number]> = [];
+      let y = startY;
+      let m = startM;
+      let guard = 0;
+      while ((y < endY || (y === endY && m <= endM)) && guard < 36) {
+        const key = `${y}-${String(m).padStart(2, "0")}`;
+        filled.push([key, buckets.get(key) || 0]);
+        m++;
+        if (m > 12) {
+          m = 1;
+          y++;
+        }
+        guard++;
+      }
+      entries = filled.slice(-14);
+    } else {
+      entries = Array.from(buckets.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .slice(-14);
+    }
+
     const max = entries.reduce((m, [, c]) => Math.max(m, c), 0);
     return { entries, max };
   }, [filteredJobs, timeframe]);

@@ -322,6 +322,21 @@ export default function EditJobModal({
             </div>
           </div>
 
+          {/* Requisition / Job ID */}
+          <div>
+            <label className="block text-[#8b949e] text-[11px] font-medium mb-1.5">
+              Requisition / Job ID
+            </label>
+            <ClearableInput
+              type="text"
+              value={customValues["jobId"] || ""}
+              onChange={(e) => handleCustomChange("jobId", e.target.value)}
+              placeholder="e.g. JR111568 or R-2329"
+              className="w-full bg-[#0d1117] border border-[#30363d] text-[#f0f6fc] placeholder-[#8b949e] text-xs rounded-lg px-3 py-2 outline-none focus:border-[#58a6ff] transition-colors font-mono"
+              containerClassName="w-full"
+            />
+          </div>
+
           {/* Notes */}
           <div>
             <label className="block text-[#8b949e] text-[11px] font-medium mb-1.5">
@@ -335,6 +350,22 @@ export default function EditJobModal({
               className="w-full bg-[#0d1117] border border-[#30363d] text-[#f0f6fc] placeholder-[#8b949e] text-xs rounded-lg px-3 py-2 outline-none focus:border-[#58a6ff] transition-colors resize-y leading-relaxed"
             />
           </div>
+
+          {/* Extracted Key Requirements (when present) */}
+          {job.keyRequirements && job.keyRequirements.length > 0 && (
+            <div className="pt-2 border-t border-[#30363d]/60">
+              <span className="text-[11px] font-semibold text-[#8b949e] uppercase tracking-wider block mb-1.5">
+                Key Requirements ({job.keyRequirements.length})
+              </span>
+              <ul className="space-y-1 text-[11px] text-[#c9d1d9] bg-[#0d1117] border border-[#30363d] rounded-lg p-3 max-h-36 overflow-y-auto list-disc list-inside">
+                {job.keyRequirements.map((req, idx) => (
+                  <li key={`${idx}-${req.slice(0, 12)}`} className="leading-snug">
+                    {req}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Status History (when recorded) */}
           {(job.statusChangedAt || (job.statusHistory && job.statusHistory.length > 0)) && (

@@ -454,7 +454,7 @@ export default function SettingsPage() {
     {
       id: "display",
       label: "Appearance",
-      desc: "Theme and table numbering",
+      desc: "Table numbering and filter style",
     },
     {
       id: "columns",

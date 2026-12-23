@@ -445,16 +445,19 @@ export default function Home() {
   // Filter jobs by active recruiting cycle (if one is selected and not "All")
   const cycleFilteredJobs = useMemo(() => {
     if (!activeCycle || activeCycle === "All") return jobList;
+    if (activeCycle === "__untagged__") return jobList.filter((j) => !j.cycle || j.cycle.trim() === "");
     return jobList.filter((j) => j.cycle === activeCycle);
   }, [jobList, activeCycle]);
 
   // Compute job count per cycle for switcher badge
   const cycleJobCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: jobList.length };
+    const counts: Record<string, number> = { All: jobList.length, __untagged__: 0 };
     for (let i = 0; i < jobList.length; i++) {
       const c = jobList[i].cycle;
-      if (c) {
+      if (c && c.trim() !== "") {
         counts[c] = (counts[c] || 0) + 1;
+      } else {
+        counts.__untagged__++;
       }
     }
     return counts;
@@ -1053,7 +1056,13 @@ export default function Home() {
                   <svg className="w-3.5 h-3.5 text-[#58a6ff]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                   </svg>
-                  <span>{activeCycle === "All" || !activeCycle ? "All Cycles" : activeCycle}</span>
+                  <span>
+                    {activeCycle === "All" || !activeCycle
+                      ? "All Cycles"
+                      : activeCycle === "__untagged__"
+                      ? "Untagged"
+                      : activeCycle}
+                  </span>
                   <span className="font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-[#0d1117] text-[#8b949e]">
                     {cycleJobCounts[activeCycle || "All"] || 0}
                   </span>
@@ -1124,6 +1133,33 @@ export default function Home() {
                         </button>
                       );
                     })}
+
+                    {cycleJobCounts.__untagged__ > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCycle("__untagged__");
+                          setIsCycleDropdownOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                          activeCycle === "__untagged__"
+                            ? "bg-[#21262d] text-[#f0f6fc] font-semibold"
+                            : "text-[#8b949e] hover:bg-[#21262d]/50 hover:text-[#c9d1d9]"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {activeCycle === "__untagged__" ? (
+                            <svg className="w-3 h-3 text-[#58a6ff] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>
+                          ) : (
+                            <div className="w-3 shrink-0" />
+                          )}
+                          <span className="truncate italic">Untagged</span>
+                        </div>
+                        <span className="font-mono text-[10px] text-[#8b949e] shrink-0 ml-2">{cycleJobCounts.__untagged__}</span>
+                      </button>
+                    )}
 
                     <div className="my-1 border-t border-[#30363d]/60" />
 

@@ -276,7 +276,7 @@ export default function JobTable({
   const [jobToDelete, setJobToDelete] = useState<JobApplication | null>(null);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [sortColumn, setSortColumn] = useState<string>("appliedDate");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [mobileView, setMobileView] = useState<"cards" | "table">("cards");
 
   // Load saved sort preference from localStorage
@@ -987,7 +987,7 @@ export default function JobTable({
               type="button"
               onClick={() => setIsActionsOpen((prev) => !prev)}
               title="Import or export applications"
-              aria-label="Import or export data"
+              aria-label="Table actions"
               aria-expanded={isActionsOpen}
               className={`h-[38px] w-[38px] rounded border border-zinc-700 transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
                 isActionsOpen
@@ -1582,7 +1582,8 @@ export default function JobTable({
                         type="button"
                         onClick={() => setEditingJob(job)}
                         title="Edit application"
-                        className={`opacity-100 sm:opacity-0 sm:-translate-x-1 sm:group-hover:opacity-100 sm:group-hover:translate-x-0 transition-all duration-200 text-zinc-400 hover:text-[#58a6ff] p-1.5 rounded hover:bg-zinc-800 cursor-pointer inline-flex items-center justify-center ${
+                        aria-label={`Edit ${job.company} ${job.role}`}
+                        className={`opacity-100 sm:opacity-0 sm:-translate-x-1 sm:group-hover:opacity-100 sm:group-hover:translate-x-0 focus:opacity-100 transition-all duration-200 text-zinc-400 hover:text-[#58a6ff] p-1.5 rounded hover:bg-zinc-800 cursor-pointer inline-flex items-center justify-center ${
                           showRowNumbers ? "sm:absolute sm:inset-0 sm:m-auto w-6 h-6" : ""
                         }`}
                       >
@@ -1613,7 +1614,8 @@ export default function JobTable({
                           setJobToDelete(job);
                         }}
                         title="Delete application"
-                        className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-zinc-500 hover:text-red-400 p-1.5 rounded hover:bg-red-500/10 cursor-pointer inline-flex items-center justify-center"
+                        aria-label={`Delete ${job.company} ${job.role}`}
+                        className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity duration-150 text-zinc-500 hover:text-red-400 p-1.5 rounded hover:bg-red-500/10 cursor-pointer inline-flex items-center justify-center"
                       >
                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -1636,13 +1638,24 @@ export default function JobTable({
             Showing {Math.min(visibleCount, sortedJobs.length)} of {sortedJobs.length} applications
           </span>
           {visibleCount < sortedJobs.length ? (
-            <button
-              type="button"
-              onClick={() => setVisibleCount(sortedJobs.length)}
-              className="text-[#58a6ff] hover:underline font-medium cursor-pointer"
-            >
-              Show all ({sortedJobs.length})
-            </button>
+            <div className="flex items-center gap-3">
+              {sortedJobs.length - visibleCount > INITIAL_BATCH && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => Math.min(prev + INITIAL_BATCH, sortedJobs.length))}
+                  className="text-[#c9d1d9] hover:text-[#f0f6fc] font-medium cursor-pointer"
+                >
+                  Show {INITIAL_BATCH} more
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setVisibleCount(sortedJobs.length)}
+                className="text-[#58a6ff] hover:underline font-medium cursor-pointer"
+              >
+                Show all ({sortedJobs.length})
+              </button>
+            </div>
           ) : (
             <span className="text-zinc-500">All loaded</span>
           )}

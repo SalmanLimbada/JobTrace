@@ -32,7 +32,7 @@ export default function BatchAssignCycleModal({
   });
 
   const [newCycleName, setNewCycleName] = useState("");
-  const [mode, setMode] = useState<"filtered" | "all_untagged" | "date_range" | "all">("filtered");
+  const [mode, setMode] = useState<"filtered" | "all_untagged" | "date_range" | "all">("all_untagged");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -57,6 +57,7 @@ export default function BatchAssignCycleModal({
       return jobs;
     }
     if (mode === "date_range") {
+      if (!startDate && !endDate) return [];
       return jobs.filter((j) => {
         if (!j.appliedDate) return false;
         if (startDate && j.appliedDate < startDate) return false;
@@ -66,6 +67,13 @@ export default function BatchAssignCycleModal({
     }
     return [];
   }, [mode, filteredJobs, jobs, startDate, endDate]);
+
+  const overwriteCount = useMemo(() => {
+    if (isClearingCycle) return 0;
+    return candidateJobs.filter(
+      (j) => j.cycle && j.cycle.trim() !== "" && j.cycle !== targetCycleName
+    ).length;
+  }, [candidateJobs, isClearingCycle, targetCycleName]);
 
   if (!isOpen) return null;
 
@@ -260,11 +268,25 @@ export default function BatchAssignCycleModal({
             </div>
           )}
 
+          {/* Overwrite Warning */}
+          {overwriteCount > 0 && (
+            <div className="p-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-amber-200 text-[11px] leading-snug">
+              <strong className="text-amber-300">Heads up:</strong> {overwriteCount}{" "}
+              {overwriteCount === 1 ? "application is" : "applications are"} already assigned to another cycle and will be overwritten.
+            </div>
+          )}
+
           {/* Footer buttons */}
           <div className="flex items-center justify-between pt-2 border-t border-[#30363d]/60">
             <span className="text-xs text-[#8b949e]">
-              Will update <span className="text-[#f0f6fc] font-semibold font-mono">{candidateJobs.length}</span>{" "}
-              {candidateJobs.length === 1 ? "application" : "applications"}
+              {mode === "date_range" && !startDate && !endDate ? (
+                <span>Select a start or end date</span>
+              ) : (
+                <>
+                  Will update <span className="text-[#f0f6fc] font-semibold font-mono">{candidateJobs.length}</span>{" "}
+                  {candidateJobs.length === 1 ? "application" : "applications"}
+                </>
+              )}
             </span>
 
             <div className="flex items-center gap-2">

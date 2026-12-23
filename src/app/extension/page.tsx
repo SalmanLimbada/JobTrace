@@ -64,7 +64,7 @@ export default function ExtensionPage() {
                   Extract or Locate the Folder
                 </span>
                 <p className="text-xs text-[#8b949e]">
-                  Unzip the downloaded package or use the existing <code className="font-mono text-xs bg-[#0d1117] px-1.5 py-0.5 rounded border border-[#30363d] text-[#c9d1d9]">extension/</code> directory in this repository.
+                  Unzip the downloaded extension package into a folder you want to keep (for example, inside your Documents folder).
                 </p>
               </div>
             </div>
