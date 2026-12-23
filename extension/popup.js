@@ -71,7 +71,7 @@ function scrapePageDetails() {
       return round === 0 && square === 0;
     }
 
-    const JUNK_COMPANY_EXACT = /^(careers?|jobs?|apply|apply now|job search|search|search for jobs|browse jobs|find jobs|view jobs|all jobs|current openings|open positions|welcome|candidate home|candidate portal|portal|dashboard|join us|work with us|job opportunities|opportunities|workday|greenhouse|lever|ashby|ashbyhq|smartrecruiters|icims|taleo|bamboohr|workable|jobvite|jazzhr|rippling|oracle|oracle cloud|linkedin|indeed|glassdoor|ziprecruiter|handshake|logo|company logo|myworkdayjobs|home|back|back to search|back to jobs|sign in|log in|login|thank you|confirmation|menu|navigation|main navigation|header|footer|banner|button|submit|overview|introduce yourself|saved jobs|job alerts|fitzii|external|internal|remote|hybrid|on-?site|canada|usa|united states|toronto|waterloo|montreal|vancouver|ottawa|calgary|edmonton|ontario|quebec|british columbia|alberta|new york|san francisco|seattle|austin|boston|chicago)$/i;
+    const JUNK_COMPANY_EXACT = /^(careers?|jobs?|apply|apply now|job search|search|search for jobs|browse jobs|find jobs|view jobs|all jobs|current openings|open positions|welcome|candidate home|candidate portal|portal|dashboard|join us|work with us|job opportunities|opportunities|workday|greenhouse|lever|ashby|ashbyhq|smartrecruiters|icims|taleo|bamboohr|workable|jobvite|jazzhr|rippling|oracle|oracle cloud|linkedin|indeed|glassdoor|ziprecruiter|handshake|logo|company logo|myworkdayjobs|home|back|back to search|back to jobs|sign in|log in|login|sign up|register|logout|log out|thank you|confirmation|menu|navigation|main navigation|header|footer|banner|button|submit|overview|introduce yourself|saved jobs|job alerts|fitzii|external|internal|remote|hybrid|hybrid work|on-?site|in person|full-?time|part-?time|contract|internship|canada|usa|united states|toronto|waterloo|markham|mississauga|montreal|vancouver|ottawa|calgary|edmonton|ontario|quebec|british columbia|alberta|new york|san francisco|seattle|austin|boston|chicago|help|help center|support|faq|contact|contact us|about|about us|settings|account|profile|notifications?|messages?|reviews?|company reviews|salary guide|share|save|print|report|close|open|next|previous|prev|skip|skip to content|feedback|privacy|terms|cookies?|accessibility|fr|en|french|english)$/i;
 
     const JUNK_COMPANY_PHRASE = /\b(search(?:\s+for)?\s+jobs?|job\s+search|find\s+(?:a\s+)?jobs?|browse\s+(?:all\s+)?jobs?|current\s+openings|career\s+opportunities|candidate\s+home|candidate\s+portal|sign\s+in|log\s+in|introduce\s+yourself|navigation\s+menu|back\s+to\s+search|view\s+all\s+jobs|explore\s+careers|join\s+our\s+talent|talent\s+community|campus\s+recruiting|university\s+recruiting|early\s+careers?)\b/i;
 
@@ -622,7 +622,49 @@ function scrapePageDetails() {
       }
     }
 
-    // 2.5 Low-priority fallback: og:title parsing ONLY if ATS selectors & URL slugs didn't find company/role
+    // 2.5 Universal H1-proximity extractor: on almost every job site (Indeed, custom career pages, etc.),
+    // the real company name sits as the first clean link/line right beside the job title <h1>,
+    // NEVER inside <header>, <nav>, or <footer> UI links like "Help" or "Salary guide".
+    if (!result.company) {
+      try {
+        const heading =
+          document.querySelector('[data-testid="jobsearch-JobInfoHeader-title"], [data-automation-id="jobPostingHeader"], h1.job-title, h1.posting-title, main h1, h1');
+        if (heading) {
+          const isInChrome = (el) => Boolean(el && el.closest && el.closest('nav, footer, [role="navigation"], [role="banner"]'));
+          const isLikelyCompanyText = (raw) => {
+            const t = decodeHTMLEntities(raw || "").trim();
+            if (!t || !isValidCompany(t)) return false;
+            if (/[$£€]\s*\d/.test(t)) return false;
+            if (/\b(?:remote|hybrid|on-?site|full-?time|part-?time|contract|permanent|temporary|ago|posted|days?\s+ago|reviews?|rating)\b/i.test(t)) return false;
+            if (/\b\d+(?:\.\d+)?\s*(?:out of 5|stars?)\b/i.test(t)) return false;
+            return true;
+          };
+          const cleanNodeText = (el) => {
+            if (!el) return "";
+            const txt = decodeHTMLEntities(el.textContent || "").replace(/\s*[\u2197\u2192\u27A1\u25B6]+$/g, "").trim();
+            return txt;
+          };
+
+          const searchRoots = [heading.parentElement, heading.parentElement?.parentElement].filter(Boolean);
+          for (const root of searchRoots) {
+            if (result.company || isInChrome(root)) continue;
+            // Prioritize company <a> links right next to the <h1> (e.g. Indeed's "AutoMetrics Manufacturing Technologies Inc")
+            const links = Array.from(root.querySelectorAll('a, [data-testid*="company"], [data-company-name], [class*="companyName"], [class*="company-name"]'));
+            for (const el of links) {
+              if (el === heading || heading.contains(el) || isInChrome(el)) continue;
+              const txt = cleanNodeText(el);
+              if (txt && txt !== result.role && isLikelyCompanyText(txt)) {
+                result.company = txt;
+                break;
+              }
+            }
+            if (result.company) break;
+          }
+        }
+      } catch (e) {}
+    }
+
+    // 2.6 Low-priority fallback: og:title parsing ONLY if ATS selectors, URL slugs & H1-proximity didn't find company/role
     try {
       const ogTitle = document.querySelector("meta[property='og:title'], meta[name='twitter:title']")?.getAttribute("content");
       if (ogTitle && (!result.role || !result.company)) {
@@ -701,35 +743,46 @@ function scrapePageDetails() {
       }
     }
 
-    // B. Logo image alt text (specifically on brand/logo elements, NEVER general header icons)
+    // B. Logo image alt text (specifically on brand/logo elements, skipping generic UI/nav icons)
     if (!result.company) {
-      const logoImg = document.querySelector(
+      const logoImgs = document.querySelectorAll(
         'header a[class*="logo"] img[alt], header a[class*="brand"] img[alt], [class*="header"] [class*="logo"] img[alt], [class*="nav"] [class*="logo"] img[alt], a[class*="navbar-brand"] img[alt], [id*="logo"] img[alt]'
       );
-      const alt = logoImg?.getAttribute("alt") || logoImg?.getAttribute("title");
-      if (alt) {
+      for (const logoImg of logoImgs) {
+        const alt = logoImg?.getAttribute("alt") || logoImg?.getAttribute("title");
+        if (!alt) continue;
         const clean = decodeHTMLEntities(alt).replace(/\s*(?:logo|icon|image|home|avatar)\s*/gi, "").trim();
-        if (isValidCompany(clean)) result.company = clean;
+        if (isValidCompany(clean)) {
+          result.company = clean;
+          break;
+        }
       }
     }
 
-    // C. Top-left brand / logo link text (specifically brand/logo classes, NOT generic header links)
+    // C. Top-left brand / logo link text (strictly skipping UI nav links)
     if (!result.company) {
-      const brandEl = document.querySelector(
+      const brandEls = document.querySelectorAll(
         'header a[class*="brand"], header a[class*="logo"], nav a[class*="brand"], nav a[class*="logo"], a[class*="navbar-brand"], [class*="header-logo"]'
       );
-      if (brandEl) {
+      for (const brandEl of brandEls) {
         const txt = decodeHTMLEntities(brandEl.textContent).replace(/\s*(?:Careers|Jobs|Home|Portal)\s*$/i, "").trim();
-        if (isValidCompany(txt)) result.company = txt;
+        if (isValidCompany(txt)) {
+          result.company = txt;
+          break;
+        }
       }
     }
 
-    // D. Dedicated company data attributes and selectors
+    // D. Dedicated company data attributes and selectors (prefer elements outside nav/header/footer)
     if (!result.company) {
-      const compEl = document.querySelector('[data-company], [class*="company-name"], [class*="companyName"], [class*="employer-name"], [data-automation-id*="company"]');
-      if (compEl) {
+      const compEls = Array.from(document.querySelectorAll('[data-company], [class*="company-name"], [class*="companyName"], [class*="employer-name"], [data-automation-id*="company"]'));
+      const nonChrome = compEls.filter((el) => !el.closest('nav, header, footer, [role="navigation"], [role="banner"]'));
+      for (const compEl of [...nonChrome, ...compEls]) {
         const txt = decodeHTMLEntities(compEl.textContent).trim();
-        if (isValidCompany(txt)) result.company = txt;
+        if (isValidCompany(txt)) {
+          result.company = txt;
+          break;
+        }
       }
     }
 
