@@ -31,7 +31,7 @@
         } catch (e) {}
       }
 
-      const payload = {};
+      const payload = { appOrigin: window.location.origin };
       if (stdCols) {
         try { payload.standardColumns = JSON.parse(stdCols); } catch (e) {}
       }

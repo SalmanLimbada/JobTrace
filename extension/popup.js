@@ -251,7 +251,10 @@ function scrapePageDetails() {
       salary: "",
       jobId: "",
       notes: "",
-      keyRequirements: []
+      keyRequirements: [],
+      pageTitle: document.title || "",
+      ogSiteName: document.querySelector("meta[property='og:site_name']")?.getAttribute("content") || "",
+      textSnippet: (document.body?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 2200)
     };
 
     function isJobPostingType(t) {
@@ -2138,6 +2141,14 @@ async function captureActiveTab() {
 
     statusMsg.className = "status-msg";
     statusMsg.style.display = "none";
+
+    // Silent background AI refinement (instant UX — never blocks or overwrites user edits)
+    void refineWithAI({
+      url: data.url || tab.url || "",
+      title: data.pageTitle || tab.title || "",
+      ogSiteName: data.ogSiteName || "",
+      text: data.textSnippet || ""
+    });
   } catch (err) {
     console.error("Capture error:", err);
     statusMsg.className = "status-msg error";
@@ -2360,8 +2371,60 @@ async function notifyOpenJobTraceTabs(newJob) {
   } catch (e) {}
 }
 
+// Silently refine company/role via /api/extract-job when configured (GROQ_API_KEY or GEMINI_API_KEY)
+async function refineWithAI(pageInfo) {
+  try {
+    const stored = await chrome.storage.local.get(["appOrigin"]);
+    const origin = (stored?.appOrigin || "").replace(/\/+$/, "");
+    if (!origin) return;
+
+    const res = await fetch(`${origin}/api/extract-job`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(pageInfo)
+    });
+    if (!res.ok) return;
+    const json = await res.json();
+    if (!json?.ok) return;
+
+    const companyInput = document.getElementById("company");
+    const roleInput = document.getElementById("role");
+    const locationInput = document.getElementById("location");
+
+    let changed = false;
+    if (companyInput && companyInput.dataset.userEdited !== "true" && json.company) {
+      let cleaned = stripCompanyEntityCodes(json.company);
+      cleaned = findBestMatchingCompany(cleaned, cachedApplications);
+      if (cleaned && cleaned !== companyInput.value) {
+        companyInput.value = cleaned;
+        changed = true;
+      }
+    }
+    if (roleInput && roleInput.dataset.userEdited !== "true" && json.role && json.role !== roleInput.value) {
+      roleInput.value = json.role;
+      changed = true;
+    }
+    if (locationInput && isLocationActive && locationInput.dataset.userEdited !== "true" && !locationInput.value && json.location) {
+      locationInput.value = json.location;
+    }
+    if (!currentJobId && json.jobId) {
+      currentJobId = json.jobId;
+      changed = true;
+    }
+    if (changed) checkDuplicate();
+  } catch {
+    // Silent fallback: keep local JS parser result
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   setupSettingsEvents();
+
+  // Track manual edits so background AI refinement never overwrites what the user typed
+  ["company", "role", "location"].forEach((id) => {
+    const el = document.getElementById(id);
+    el?.addEventListener("input", () => { el.dataset.userEdited = "true"; });
+  });
 
   // Attach live duplicate check on inputs
   ["company", "role"].forEach((id) => {
