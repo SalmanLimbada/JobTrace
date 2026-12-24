@@ -459,14 +459,14 @@ function scrapePageDetails() {
       if (!result.company) {
         const pathParts = window.location.pathname.split("/").filter(Boolean);
         for (const part of pathParts) {
-          if (/^[a-z]{2}-[A-Za-z]{2,4}$/i.test(part) || /^(job|jobs|details|posting|search|careers?|external|internal|portal)$/i.test(part)) continue;
+          if (/^(job|jobs|details|posting|search)$/i.test(part)) break;
+          if (/^[a-z]{2}-[A-Za-z]{2,4}$/i.test(part) || /^(careers?|external|internal|portal)$/i.test(part)) continue;
           if (/careersite$/i.test(part)) continue;
           const formatted = formatSlugAsCompany(part);
           if (isValidCompany(formatted)) {
             result.company = formatted;
             break;
           }
-          if (part.toLowerCase() === "job" || part.toLowerCase() === "details") break;
         }
       }
 
