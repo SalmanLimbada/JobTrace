@@ -2108,7 +2108,13 @@ async function captureActiveTab(settingsReady = null) {
     const urlInput = document.getElementById("url");
     if (urlInput && isUrlActive && tab.url) urlInput.value = tab.url;
 
-    // Run extractor in tab
+    // Run extractor and read cached appOrigin in parallel (saves a storage round-trip before the AI fetch)
+    const originPromise = chrome.storage.local.get(["appOrigin"]).then((stored) => {
+      const savedOrigin = (stored?.appOrigin || "").replace(/\/+$/, "");
+      return savedOrigin && !/localhost|127\.0\.0\.1/i.test(savedOrigin)
+        ? savedOrigin
+        : "https://job-trace-web.vercel.app";
+    });
     const [execution] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: scrapePageDetails
@@ -2117,12 +2123,17 @@ async function captureActiveTab(settingsReady = null) {
     const data = execution?.result || {};
 
     // Start AI-first extraction immediately (overlaps with settingsReady on initial open)
-    const aiPromise = fetchAIExtraction({
-      url: data.url || tab.url || "",
-      title: data.pageTitle || tab.title || "",
-      ogSiteName: data.ogSiteName || "",
-      text: data.textSnippet || ""
-    });
+    const aiPromise = originPromise.then((origin) =>
+      fetchAIExtraction(
+        {
+          url: data.url || tab.url || "",
+          title: data.pageTitle || tab.title || "",
+          ogSiteName: data.ogSiteName || "",
+          text: data.textSnippet || ""
+        },
+        origin
+      )
+    );
 
     if (settingsReady) await settingsReady;
 
@@ -2398,15 +2409,8 @@ async function notifyOpenJobTraceTabs(newJob) {
 }
 
 // Extract company/role/location/jobId via /api/extract-job (returns null on failure/skip)
-async function fetchAIExtraction(pageInfo) {
+async function fetchAIExtraction(pageInfo, origin = "https://job-trace-web.vercel.app") {
   try {
-    const stored = await chrome.storage.local.get(["appOrigin"]);
-    const savedOrigin = (stored?.appOrigin || "").replace(/\/+$/, "");
-    const origin =
-      savedOrigin && !/localhost|127\.0\.0\.1/i.test(savedOrigin)
-        ? savedOrigin
-        : "https://job-trace-web.vercel.app";
-
     const res = await fetch(`${origin}/api/extract-job`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
