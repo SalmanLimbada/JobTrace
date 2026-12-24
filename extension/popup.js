@@ -323,16 +323,17 @@ function scrapePageDetails() {
       }
     } catch (e) {}
 
-    // 1.5 Authoritative OpenGraph site name ONLY (defer og:title parsing until AFTER ATS-specific selectors & URL slugs!)
+    // 1.5 Authoritative OpenGraph site name ONLY (defer og:title & Workday legal-entity overrides until AFTER ATS-specific selectors)
+    const host = window.location.hostname.toLowerCase();
+    const isWorkdayHost = host.includes("myworkdayjobs.com") || host.includes("workday");
     try {
-      if (!result.company) {
+      if (!result.company && !isWorkdayHost) {
         const ogSite = document.querySelector("meta[property='og:site_name'], meta[name='application-name']")?.getAttribute("content");
         if (ogSite && isValidCompany(ogSite)) result.company = decodeHTMLEntities(ogSite);
       }
     } catch (e) {}
 
     // 2. High-accuracy platform selectors
-    const host = window.location.hostname.toLowerCase();
 
     if (host.includes("linkedin.com")) {
       const titleEl = document.querySelector(".job-details-jobs-unified-top-card__job-title, .jobs-unified-top-card__job-title, h1.topcard__title, .t-24.job-details-jobs-unified-top-card__job-title");
@@ -419,8 +420,12 @@ function scrapePageDetails() {
 
       const locEl = document.querySelector("[class*='location'], [class*='Location']");
       if (locEl && !result.location) result.location = decodeHTMLEntities(locEl.textContent);
-    } else if (host.includes("myworkdayjobs.com") || host.includes("workday")) {
+    } else if (isWorkdayHost) {
       // Workday specific extraction
+      // Prefer public brand (banner logo / URL slug / subdomain) over JSON-LD/og:site_name
+      // because Workday often puts the legal entity name there (e.g. "Themis Intelligence" for Clio).
+      const jsonLdCompany = result.company;
+      result.company = "";
 
       // 1. Role extraction
       const wdTitleEl = document.querySelector(
@@ -431,26 +436,17 @@ function scrapePageDetails() {
         if (isValidRole(r)) result.role = r;
       }
 
-      // 2. OpenGraph site_name or meta tags
-      const metaSite = document.querySelector("meta[property='og:site_name']")?.getAttribute("content");
-      if (metaSite) {
-        const cleanSite = decodeHTMLEntities(metaSite);
-        if (isValidCompany(cleanSite) && !result.company) result.company = cleanSite;
+      // 2. Banner logo alt or title (strictly logo elements, never search/nav buttons)
+      const bannerImg = document.querySelector(
+        '[data-automation-id="bannerLogo"] img, [data-automation-id="legalEntityBanner"] img, [data-automation-id="logo"] img, header a[data-automation-id*="logo"] img'
+      );
+      const alt = bannerImg?.getAttribute("alt") || bannerImg?.getAttribute("title");
+      if (alt) {
+        const cleanAlt = decodeHTMLEntities(alt).replace(/\s*(?:logo|icon|home|banner)\s*/gi, "").trim();
+        if (isValidCompany(cleanAlt)) result.company = cleanAlt;
       }
 
-      // 3. Banner logo alt or title (strictly logo elements, never search/nav buttons)
-      if (!result.company) {
-        const bannerImg = document.querySelector(
-          '[data-automation-id="bannerLogo"] img, [data-automation-id="legalEntityBanner"] img, [data-automation-id="logo"] img, header a[data-automation-id*="logo"] img'
-        );
-        const alt = bannerImg?.getAttribute("alt") || bannerImg?.getAttribute("title");
-        if (alt) {
-          const cleanAlt = decodeHTMLEntities(alt).replace(/\s*(?:logo|icon|home|banner)\s*/gi, "").trim();
-          if (isValidCompany(cleanAlt)) result.company = cleanAlt;
-        }
-      }
-
-      // 4. Banner text / legal entity
+      // 3. Banner text / legal entity
       if (!result.company) {
         const bannerEl = document.querySelector('[data-automation-id="legalEntityBanner"], [data-automation-id="bannerLogo"] a, [data-automation-id="aboutUsCompany"]');
         if (bannerEl) {
@@ -459,11 +455,12 @@ function scrapePageDetails() {
         }
       }
 
-      // 5. Path extraction FIRST (e.g. /en-US/Capital_One/job/... preserves word boundaries!)
+      // 4. Path extraction (e.g. /en-US/Capital_One/job/... preserves word boundaries; skip jammed *CareerSite slugs)
       if (!result.company) {
         const pathParts = window.location.pathname.split("/").filter(Boolean);
         for (const part of pathParts) {
           if (/^[a-z]{2}-[A-Za-z]{2,4}$/i.test(part) || /^(job|jobs|details|posting|search|careers?|external|internal|portal)$/i.test(part)) continue;
+          if (/careersite$/i.test(part)) continue;
           const formatted = formatSlugAsCompany(part);
           if (isValidCompany(formatted)) {
             result.company = formatted;
@@ -473,12 +470,25 @@ function scrapePageDetails() {
         }
       }
 
-      // 6. Subdomain fallback: e.g. "capitalone.wd12.myworkdayjobs.com" -> "Capitalone" (matched to "Capital One" by findBestMatchingCompany)
+      // 5. Subdomain fallback: e.g. "clio.wd3.myworkdayjobs.com" -> "Clio"
       if (!result.company) {
         const wdHostMatch = window.location.hostname.match(/^([a-z0-9_-]+?)(?:\.wd\d+)?\.myworkdayjobs\.com/i);
-        if (wdHostMatch && wdHostMatch[1]) {
+        if (wdHostMatch && wdHostMatch[1] && !/^wd\d+$/i.test(wdHostMatch[1])) {
           const formatted = formatSlugAsCompany(wdHostMatch[1]);
           if (isValidCompany(formatted)) result.company = formatted;
+        }
+      }
+
+      // 6. Fallback to JSON-LD / og:site_name only if brand selectors/URL didn't match
+      if (!result.company) {
+        if (jsonLdCompany) {
+          result.company = jsonLdCompany;
+        } else {
+          const metaSite = document.querySelector("meta[property='og:site_name']")?.getAttribute("content");
+          if (metaSite) {
+            const cleanSite = decodeHTMLEntities(metaSite);
+            if (isValidCompany(cleanSite)) result.company = cleanSite;
+          }
         }
       }
 
@@ -2400,7 +2410,7 @@ async function fetchAIExtraction(pageInfo) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pageInfo),
-      signal: AbortSignal.timeout(4500)
+      signal: AbortSignal.timeout(8000)
     });
     if (!res.ok) {
       console.warn("[JobTrace AI] HTTP", res.status);
