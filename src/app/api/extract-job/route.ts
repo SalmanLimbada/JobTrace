@@ -45,12 +45,13 @@ async function callGroqChat(groqKey: string, model: string, userPrompt: string) 
     body: JSON.stringify({
       model,
       temperature: 0,
+      max_tokens: 150,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt },
       ],
     }),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(3000),
   });
   return res;
 }
@@ -124,8 +125,8 @@ export async function POST(req: NextRequest) {
       const tried = new Set<string>();
       const initialModels = [
         ...(cachedGroqModel ? [cachedGroqModel] : []),
-        "llama-3.3-70b-versatile",
         "llama-3.1-8b-instant",
+        "llama-3.3-70b-versatile",
       ];
 
       for (const model of initialModels) {
@@ -178,7 +179,7 @@ export async function POST(req: NextRequest) {
             responseMimeType: "application/json",
           },
         }),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(3000),
       });
       upstreamStatus = res.status;
       if (res.ok) {

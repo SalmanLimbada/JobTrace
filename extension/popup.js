@@ -2110,45 +2110,60 @@ async function captureActiveTab() {
     const salaryInput = document.getElementById("salary");
     const locationInput = document.getElementById("location");
 
-    let companyVal = (data.company || "").trim();
-    if (!companyVal && tab.url) {
+    let scraperCompanyVal = (data.company || "").trim();
+    if (!scraperCompanyVal && tab.url) {
       const wdMatch = tab.url.match(/https?:\/\/([a-z0-9_-]+?)(?:\.wd\d+)?\.myworkdayjobs\.com/i);
       if (wdMatch && wdMatch[1]) {
         let s = wdMatch[1].replace(/[-_]/g, " ").replace(/\b(careers?|jobs?)\b/gi, "").trim();
-        companyVal = s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+        scraperCompanyVal = s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
       }
     }
 
-    if (companyVal) {
-      companyVal = stripCompanyEntityCodes(companyVal);
-      companyVal = findBestMatchingCompany(companyVal, cachedApplications);
-    }
-
-    if (companyInput && companyVal) companyInput.value = companyVal;
-    if (roleInput && data.role) roleInput.value = data.role.trim();
+    // Fill non-AI fields immediately
     if (salaryInput) salaryInput.value = isSalaryActive && data.salary ? data.salary.trim() : "";
-    if (locationInput) locationInput.value = isLocationActive && data.location ? data.location.trim() : "";
     if (urlInput) urlInput.value = isUrlActive ? (data.url || tab.url || "") : "";
-    currentJobId = data.jobId || extractJobIdFromUrl(tab.url) || "";
-
     if (extensionSettings.extractRequirements && Array.isArray(data.keyRequirements)) {
       renderRequirements(data.keyRequirements);
     } else {
       renderRequirements([]);
     }
 
-    checkDuplicate();
+    // AI-first extraction (local scraper is fallback if AI returns empty/fails)
+    statusMsg.className = "status-msg info";
+    statusMsg.style.display = "";
+    statusMsg.textContent = "Analyzing page...";
 
-    statusMsg.className = "status-msg";
-    statusMsg.style.display = "none";
-
-    // Silent background AI refinement (instant UX — never blocks or overwrites user edits)
-    void refineWithAI({
+    const ai = await fetchAIExtraction({
       url: data.url || tab.url || "",
       title: data.pageTitle || tab.title || "",
       ogSiteName: data.ogSiteName || "",
       text: data.textSnippet || ""
     });
+
+    let companyVal = (ai?.company || scraperCompanyVal || "").trim();
+    if (companyVal) {
+      companyVal = stripCompanyEntityCodes(companyVal);
+      companyVal = findBestMatchingCompany(companyVal, cachedApplications);
+    }
+
+    const roleVal = (ai?.role || data.role || "").trim();
+    const locationVal = (ai?.location || data.location || "").trim();
+
+    if (companyInput && companyInput.dataset.userEdited !== "true" && companyVal) {
+      companyInput.value = companyVal;
+    }
+    if (roleInput && roleInput.dataset.userEdited !== "true" && roleVal) {
+      roleInput.value = roleVal;
+    }
+    if (locationInput && locationInput.dataset.userEdited !== "true") {
+      locationInput.value = isLocationActive && locationVal ? locationVal : "";
+    }
+    currentJobId = ai?.jobId || data.jobId || extractJobIdFromUrl(tab.url) || "";
+
+    checkDuplicate();
+
+    statusMsg.className = "status-msg";
+    statusMsg.style.display = "none";
   } catch (err) {
     console.error("Capture error:", err);
     statusMsg.className = "status-msg error";
@@ -2371,8 +2386,8 @@ async function notifyOpenJobTraceTabs(newJob) {
   } catch (e) {}
 }
 
-// Silently refine company/role via /api/extract-job when configured (GROQ_API_KEY or GEMINI_API_KEY)
-async function refineWithAI(pageInfo) {
+// Extract company/role/location/jobId via /api/extract-job (returns null on failure/skip)
+async function fetchAIExtraction(pageInfo) {
   try {
     const stored = await chrome.storage.local.get(["appOrigin"]);
     const savedOrigin = (stored?.appOrigin || "").replace(/\/+$/, "");
@@ -2384,45 +2399,27 @@ async function refineWithAI(pageInfo) {
     const res = await fetch(`${origin}/api/extract-job`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(pageInfo)
+      body: JSON.stringify(pageInfo),
+      signal: AbortSignal.timeout(4500)
     });
     if (!res.ok) {
       console.warn("[JobTrace AI] HTTP", res.status);
-      return;
+      return null;
     }
     const json = await res.json();
     if (!json?.ok) {
       console.warn("[JobTrace AI] skipped:", json);
-      return;
+      return null;
     }
-
-    const companyInput = document.getElementById("company");
-    const roleInput = document.getElementById("role");
-    const locationInput = document.getElementById("location");
-
-    let changed = false;
-    if (companyInput && companyInput.dataset.userEdited !== "true" && json.company) {
-      let cleaned = stripCompanyEntityCodes(json.company);
-      cleaned = findBestMatchingCompany(cleaned, cachedApplications);
-      if (cleaned && cleaned !== companyInput.value) {
-        companyInput.value = cleaned;
-        changed = true;
-      }
-    }
-    if (roleInput && roleInput.dataset.userEdited !== "true" && json.role && json.role !== roleInput.value) {
-      roleInput.value = json.role;
-      changed = true;
-    }
-    if (locationInput && isLocationActive && locationInput.dataset.userEdited !== "true" && !locationInput.value && json.location) {
-      locationInput.value = json.location;
-    }
-    if (!currentJobId && json.jobId) {
-      currentJobId = json.jobId;
-      changed = true;
-    }
-    if (changed) checkDuplicate();
+    return {
+      company: String(json.company || "").trim(),
+      role: String(json.role || "").trim(),
+      location: String(json.location || "").trim(),
+      jobId: String(json.jobId || "").trim()
+    };
   } catch {
-    // Silent fallback: keep local JS parser result
+    // Silent fallback: caller uses local DOM scraper result
+    return null;
   }
 }
 
