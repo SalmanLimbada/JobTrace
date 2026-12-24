@@ -2073,11 +2073,12 @@ async function loadSettings() {
   }
 }
 
-// Scrape active page and populate form
-async function captureActiveTab() {
+// Scrape active page and populate form (optionally in parallel with loadSettings)
+async function captureActiveTab(settingsReady = null) {
   const statusMsg = document.getElementById("statusMsg");
   statusMsg.className = "status-msg info";
-  statusMsg.textContent = "Scanning page...";
+  statusMsg.style.display = "";
+  statusMsg.textContent = "Analyzing page...";
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -2115,6 +2116,16 @@ async function captureActiveTab() {
 
     const data = execution?.result || {};
 
+    // Start AI-first extraction immediately (overlaps with settingsReady on initial open)
+    const aiPromise = fetchAIExtraction({
+      url: data.url || tab.url || "",
+      title: data.pageTitle || tab.title || "",
+      ogSiteName: data.ogSiteName || "",
+      text: data.textSnippet || ""
+    });
+
+    if (settingsReady) await settingsReady;
+
     const companyInput = document.getElementById("company");
     const roleInput = document.getElementById("role");
     const salaryInput = document.getElementById("salary");
@@ -2138,17 +2149,7 @@ async function captureActiveTab() {
       renderRequirements([]);
     }
 
-    // AI-first extraction (local scraper is fallback if AI returns empty/fails)
-    statusMsg.className = "status-msg info";
-    statusMsg.style.display = "";
-    statusMsg.textContent = "Analyzing page...";
-
-    const ai = await fetchAIExtraction({
-      url: data.url || tab.url || "",
-      title: data.pageTitle || tab.title || "",
-      ogSiteName: data.ogSiteName || "",
-      text: data.textSnippet || ""
-    });
+    const ai = await aiPromise;
 
     let companyVal = (ai?.company || scraperCompanyVal || "").trim();
     if (companyVal) {
@@ -2455,12 +2456,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     checkDuplicate();
   });
 
-  await loadSettings();
-  applyFieldVisibility();
-  renderSettingsCheckboxes();
-  await captureActiveTab();
+  // Start settings sync and active tab scrape+AI in parallel for fastest popup load
+  const settingsPromise = loadSettings().then(() => {
+    applyFieldVisibility();
+    renderSettingsCheckboxes();
+  });
+  await captureActiveTab(settingsPromise);
 
-  document.getElementById("reCaptureBtn").addEventListener("click", captureActiveTab);
+  document.getElementById("reCaptureBtn").addEventListener("click", () => captureActiveTab());
   document.getElementById("jobForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     await submitApplication();

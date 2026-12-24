@@ -86,11 +86,53 @@ function normalizeUrl(rawUrl) {
   }
 }
 
+const MAX_DUPLICATE_DAYS = 90;
+
+function getDaysBetween(dateStr1, dateStr2) {
+  if (!dateStr1 || !dateStr2) return null;
+  const clean1 = String(dateStr1).split("T")[0];
+  const clean2 = String(dateStr2).split("T")[0];
+  const d1 = new Date(clean1).getTime();
+  const d2 = new Date(clean2).getTime();
+  if (isNaN(d1) || isNaN(d2)) return null;
+  return Math.abs(Math.round((d1 - d2) / (1000 * 60 * 60 * 24)));
+}
+
+function hasConflictingRoleTerm(role1, role2) {
+  if (!role1 || !role2) return false;
+  const r1 = String(role1).toLowerCase();
+  const r2 = String(role2).toLowerCase();
+
+  const years1 = new Set(r1.match(/\b20\d{2}\b/g) || []);
+  const years2 = new Set(r2.match(/\b20\d{2}\b/g) || []);
+  if (years1.size > 0 && years2.size > 0) {
+    let sharedYear = false;
+    for (const y of years1) {
+      if (years2.has(y)) { sharedYear = true; break; }
+    }
+    if (!sharedYear) return true;
+  }
+
+  const seasonRe = /\b(winter|spring|summer|fall|autumn|jan(?:uary)?|may|sept(?:ember)?)\b/g;
+  const s1 = new Set((r1.match(seasonRe) || []).map((t) => (t === "autumn" ? "fall" : t.slice(0, 3))));
+  const s2 = new Set((r2.match(seasonRe) || []).map((t) => (t === "autumn" ? "fall" : t.slice(0, 3))));
+  if (s1.size > 0 && s2.size > 0) {
+    let sharedSeason = false;
+    for (const s of s1) {
+      if (s2.has(s)) { sharedSeason = true; break; }
+    }
+    if (!sharedSeason) return true;
+  }
+
+  return false;
+}
+
 function findMatchingApplication(url, applications, tabTitle = "") {
   if (!url || !Array.isArray(applications) || applications.length === 0) return null;
   const targetNorm = normalizeUrl(url);
   const targetId = extractJobId(url);
   const cleanTitle = tabTitle ? tabTitle.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  const today = new Date().toISOString().split("T")[0];
 
   for (const app of applications) {
     // 1. Direct normalized URL match
@@ -112,7 +154,16 @@ function findMatchingApplication(url, applications, tabTitle = "") {
     }
 
     // 3. Fallback when URL was toggled OFF: Match by Tab Title containing Company & Role
+    // Skip if distinct Job IDs, older than MAX_DUPLICATE_DAYS, or conflicting term/year (matches popup.js)
     if (cleanTitle && app.company && app.role) {
+      if (targetId && appId && targetId !== appId) continue;
+      const appDate = app.applied_date || app.appliedDate;
+      if (appDate) {
+        const diffDays = getDaysBetween(today, appDate);
+        if (diffDays !== null && diffDays > MAX_DUPLICATE_DAYS) continue;
+      }
+      if (hasConflictingRoleTerm(tabTitle, app.role)) continue;
+
       const compClean = app.company.toLowerCase().replace(/[^a-z0-9]/g, "");
       const roleClean = app.role.toLowerCase().replace(/[^a-z0-9]/g, "");
       if (compClean.length >= 3 && roleClean.length >= 6) {
