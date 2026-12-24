@@ -4,6 +4,7 @@ import type { ApplicationStatus, JobApplication, StatusHistoryEntry } from "@/ty
 import StatsBanner from "@/components/StatsBanner";
 import JobForm, { type NewJobPayload } from "@/components/JobForm";
 import JobTable from "@/components/JobTable";
+import JobBoard from "@/components/JobBoard";
 import Navbar from "@/components/Navbar";
 import AuthModal from "@/components/AuthModal";
 import ScrollNav from "@/components/ScrollNav";
@@ -15,10 +16,26 @@ import { useSettings } from "@/context/SettingsContext";
 import { extractJobIdFromUrl, getLocalDateString, sortCyclesDesc } from "@/lib/jobId";
 
 const GUEST_STORAGE_KEY = "job_tracker_guest_jobs";
+const VIEW_MODE_KEY = "jobtrace_view_mode";
 
 export default function Home() {
   const { user, isLoading: isAuthLoading } = useAuth();
   const { timeframe, setTimeframe, cycles, activeCycle, setActiveCycle, addCycle, registerCycles } = useSettings();
+  const [viewMode, setViewMode] = useState<"table" | "board">(() => {
+    if (typeof window === "undefined") return "table";
+    try {
+      const saved = localStorage.getItem(VIEW_MODE_KEY);
+      if (saved === "board" || saved === "table") return saved;
+    } catch {}
+    return "table";
+  });
+
+  const handleViewModeChange = (mode: "table" | "board") => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, mode);
+    } catch {}
+  };
   const [isCycleDropdownOpen, setIsCycleDropdownOpen] = useState(false);
   const [isCreateCycleModalOpen, setIsCreateCycleModalOpen] = useState(false);
   const [newCycleInput, setNewCycleInput] = useState("");
@@ -1212,18 +1229,74 @@ export default function Home() {
             <p className="text-xs">Loading applications...</p>
           </div>
         ) : (
-          <JobTable
-            jobs={filteredJobs}
-            allJobs={jobList}
-            onStatusChange={handleStatusChange}
-            onSaveEdit={handleSaveEdit}
-            onDeleteJob={handleDeleteJob}
-            onDeleteJobs={handleDeleteJobs}
-            onImportJobs={handleImportJobs}
-            onBatchAssignCycle={handleBatchAssignCycle}
-            editingJob={editingJob}
-            onEditJob={setEditingJob}
-          />
+          <div className="space-y-3">
+            {/* Sticky Table / Board view toggle */}
+            <div className="flex items-center justify-end">
+              <div
+                role="tablist"
+                aria-label="View mode"
+                className="inline-flex items-center rounded-lg border border-[#30363d] bg-[#161b22] p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "table"}
+                  onClick={() => handleViewModeChange("table")}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    viewMode === "table"
+                      ? "bg-[#21262d] text-[#f0f6fc]"
+                      : "text-[#8b949e] hover:text-[#c9d1d9]"
+                  }`}
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M3 14h18M9 4v16M4 4h16a1 1 0 011 1v14a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1z" />
+                  </svg>
+                  Table
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "board"}
+                  onClick={() => handleViewModeChange("board")}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    viewMode === "board"
+                      ? "bg-[#21262d] text-[#f0f6fc]"
+                      : "text-[#8b949e] hover:text-[#c9d1d9]"
+                  }`}
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 5a1 1 0 011-1h3a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm6 0a1 1 0 011-1h3a1 1 0 011 1v9a1 1 0 01-1 1h-3a1 1 0 01-1-1V5zm6 0a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1V5z" />
+                  </svg>
+                  Board
+                </button>
+              </div>
+            </div>
+
+            {viewMode === "board" ? (
+              <JobBoard
+                jobs={filteredJobs}
+                allJobs={jobList}
+                onStatusChange={handleStatusChange}
+                onSaveEdit={handleSaveEdit}
+                onDeleteJob={handleDeleteJob}
+                editingJob={editingJob}
+                onEditJob={setEditingJob}
+              />
+            ) : (
+              <JobTable
+                jobs={filteredJobs}
+                allJobs={jobList}
+                onStatusChange={handleStatusChange}
+                onSaveEdit={handleSaveEdit}
+                onDeleteJob={handleDeleteJob}
+                onDeleteJobs={handleDeleteJobs}
+                onImportJobs={handleImportJobs}
+                onBatchAssignCycle={handleBatchAssignCycle}
+                editingJob={editingJob}
+                onEditJob={setEditingJob}
+              />
+            )}
+          </div>
         )}
       </main>
 
