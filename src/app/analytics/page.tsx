@@ -289,7 +289,7 @@ export default function AnalyticsPage() {
       entry.total++;
       if (j.status === "Rejected") entry.rejected++;
       else if (j.status === "Offer") entry.offer++;
-      else if (j.status === "Interview" || j.status === "Pre-Screening" || j.status === "Assessment") {
+      else if (j.status === "Interview") {
         entry.interview++;
       } else {
         entry.active++;
@@ -507,9 +507,19 @@ export default function AnalyticsPage() {
                         <div className="flex items-center justify-between text-xs gap-2">
                           <span className="font-medium text-[#f0f6fc] truncate">{c.name}</span>
                           <div className="flex items-center gap-2 shrink-0 text-[10px] font-mono text-[#8b949e]">
-                            {c.offer > 0 && <span className="text-[#3fb950]">{c.offer} off</span>}
-                            {c.interview > 0 && <span className="text-[#e3b341]">{c.interview} int</span>}
-                            {c.rejected > 0 && <span className="text-[#f85149]">{c.rejected} rej</span>}
+                            {c.offer > 0 && (
+                              <span className="text-[#3fb950]">
+                                {c.offer} {c.offer === 1 ? "offer" : "offers"}
+                              </span>
+                            )}
+                            {c.interview > 0 && (
+                              <span className="text-[#e3b341]">
+                                {c.interview} {c.interview === 1 ? "interview" : "interviews"}
+                              </span>
+                            )}
+                            {c.rejected > 0 && (
+                              <span className="text-[#f85149]">{c.rejected} rejected</span>
+                            )}
                             <span className="text-[#f0f6fc] font-semibold w-7 text-right">{c.total}</span>
                           </div>
                         </div>
