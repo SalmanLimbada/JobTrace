@@ -1117,13 +1117,17 @@ export default function JobTable({
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
-                className="w-full md:w-auto bg-[#0d1117] border border-[#30363d] hover:border-[#58a6ff] text-[#f0f6fc] text-xs rounded-lg px-3 py-2 outline-none focus:border-[#58a6ff] transition-colors cursor-pointer pr-8 font-medium shadow-inner appearance-none"
+                className={`w-full md:w-auto border text-xs rounded-lg px-3 py-2 outline-none transition-colors cursor-pointer pr-8 font-medium shadow-inner appearance-none ${
+                  filterStatus === "All"
+                    ? "bg-[#0d1117] border-[#30363d] hover:border-[#58a6ff] text-[#f0f6fc] focus:border-[#58a6ff]"
+                    : getStatusBadgeStyle(filterStatus)
+                }`}
               >
                 <option value="All" className="bg-[#161b22] text-[#f0f6fc]">
                   All Applications ({statusCounts["All"] || 0})
                 </option>
                 {allKnownStatuses.map((s) => (
-                  <option key={s} value={s} className="bg-[#161b22] text-[#f0f6fc]">
+                  <option key={s} value={s} className={`bg-[#161b22] ${getStatusOptionClass(s)}`}>
                     {s} ({statusCounts[s] || 0})
                   </option>
                 ))}
