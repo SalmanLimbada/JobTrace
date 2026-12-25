@@ -711,7 +711,7 @@ export default function JobTable({
                     title="View Key Requirements"
                     className="text-[10px] font-mono text-[#58a6ff] bg-[#58a6ff]/10 hover:bg-[#58a6ff]/20 border border-[#58a6ff]/30 px-1.5 py-0.5 rounded transition-colors cursor-pointer shrink-0"
                   >
-                    {job.keyRequirements.length} reqs
+                    {job.keyRequirements.length} {job.keyRequirements.length === 1 ? "requirement" : "requirements"}
                   </button>
                 )}
             </div>
@@ -1412,7 +1412,7 @@ export default function JobTable({
                             onClick={() => setSelectedRequirementsJob(job)}
                             className="text-[10px] font-mono text-[#58a6ff] bg-[#58a6ff]/10 border border-[#58a6ff]/30 px-1 rounded shrink-0 cursor-pointer"
                           >
-                            {job.keyRequirements.length} reqs
+                            {job.keyRequirements.length} {job.keyRequirements.length === 1 ? "requirement" : "requirements"}
                           </button>
                         )}
                       </div>

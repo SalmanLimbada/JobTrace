@@ -293,7 +293,7 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
         </button>
         {activeCycle && activeCycle !== "All" && activeCycle !== "__untagged__" && (
           <span className="text-[11px] text-[#8b949e]">
-            New apps auto-tag to <strong className="text-[#c9d1d9]">{activeCycle}</strong>
+            New applications auto-tag to <strong className="text-[#c9d1d9]">{activeCycle}</strong>
           </span>
         )}
       </div>
