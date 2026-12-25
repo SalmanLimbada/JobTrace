@@ -13,6 +13,7 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   updateEmail: (newEmail: string) => Promise<{ error: Error | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: Error | null }>;
+  resetPassword: (email: string) => Promise<{ error: Error | null }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -66,8 +67,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error ? new Error(error.message) : null };
   }
 
+  async function resetPassword(email: string) {
+    const { error } = await supabase.auth.resetPasswordForEmail(email);
+    return { error: error ? new Error(error.message) : null };
+  }
+
   return (
-    <AuthContext.Provider value={{ user, session, isLoading, signIn, signUp, signOut, updateEmail, updatePassword }}>
+    <AuthContext.Provider value={{ user, session, isLoading, signIn, signUp, signOut, updateEmail, updatePassword, resetPassword }}>
       {children}
     </AuthContext.Provider>
   );

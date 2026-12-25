@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import type { JobApplication } from "@/types/job";
 
 interface SankeyDiagramProps {
@@ -8,6 +9,7 @@ interface SankeyDiagramProps {
   cycleLabel: string;
   timeframeLabel: string;
   theme?: "dark" | "light";
+  hasAnyJobs?: boolean;
 }
 
 interface SankeyNode {
@@ -126,6 +128,7 @@ export default function SankeyDiagram({
   cycleLabel,
   timeframeLabel,
   theme = "dark",
+  hasAnyJobs = true,
 }: SankeyDiagramProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -457,8 +460,20 @@ export default function SankeyDiagram({
       </div>
 
       {total === 0 ? (
-        <div className="py-16 text-center text-xs text-[#8b949e] border border-dashed border-[#30363d] rounded-lg">
-          No applications match this cycle and timeframe.
+        <div className="py-16 px-4 text-center border border-dashed border-[#30363d] rounded-lg space-y-3">
+          <p className="text-xs text-[#8b949e]">
+            {hasAnyJobs
+              ? "No applications match this cycle and timeframe."
+              : "No applications tracked yet. Add your first application to see your pipeline flow."}
+          </p>
+          {!hasAnyJobs && (
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-medium transition-colors"
+            >
+              Go to Tracker →
+            </Link>
+          )}
         </div>
       ) : (
         <div className="overflow-x-auto">

@@ -290,9 +290,6 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
         >
           <span className="text-sm font-bold leading-none">+</span>
           <span>Add Application</span>
-          <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 text-[10px] font-mono font-medium rounded bg-black/20 text-white/85">
-            {(shortcuts.addJob || "n").toUpperCase()}
-          </kbd>
         </button>
         {activeCycle && activeCycle !== "All" && activeCycle !== "__untagged__" && (
           <span className="text-[11px] text-[#8b949e]">
@@ -366,7 +363,7 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
             className="w-full sm:w-auto bg-[#238636] hover:bg-[#2ea043] text-white font-semibold text-xs px-5 py-2.5 rounded-lg transition-colors cursor-pointer shadow-xs h-[38px] flex items-center justify-center gap-1.5 whitespace-nowrap min-w-[120px]"
           >
             <span className="text-sm font-bold leading-none">+</span>
-            <span>Add Job</span>
+            <span>Add Application</span>
           </button>
         </div>
       </form>

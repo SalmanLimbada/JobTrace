@@ -159,6 +159,7 @@ export default function JobBoard({
         job.role.toLowerCase().includes(q) ||
         job.status.toLowerCase().includes(q) ||
         (job.location || "").toLowerCase().includes(q) ||
+        (job.url || "").toLowerCase().includes(q) ||
         id.toLowerCase().includes(q)
       );
     });
@@ -235,7 +236,8 @@ export default function JobBoard({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter cards by company, role, ID..."
+            placeholder="Search company, role, ID, or URL..."
+            aria-label="Filter applications"
             className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-[#30363d] bg-[#161b22] text-[#f0f6fc] placeholder-[#8b949e] outline-none focus:border-[#58a6ff] transition-colors"
           />
           {searchQuery && (

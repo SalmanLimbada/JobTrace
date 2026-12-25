@@ -1047,6 +1047,7 @@ export default function Home() {
               <strong className="text-[#c9d1d9] font-medium">Guest mode:</strong> Data is saved locally in this browser.
             </p>
             <button
+              type="button"
               onClick={() => setIsAuthModalOpen(true)}
               className="text-[#58a6ff] hover:underline font-medium shrink-0 text-left"
             >

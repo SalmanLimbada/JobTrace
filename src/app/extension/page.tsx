@@ -75,10 +75,16 @@ export default function ExtensionPage() {
               </span>
               <div className="space-y-1.5 flex-1">
                 <span className="text-xs font-semibold text-[#f0f6fc] block">
-                  Open Chrome Extension Management
+                  Open Extension Management
                 </span>
                 <p className="text-xs text-[#8b949e]">
-                  Navigate to <code className="font-mono text-xs bg-[#0d1117] px-1.5 py-0.5 rounded border border-[#30363d] text-[#58a6ff] select-all">chrome://extensions</code> and turn on <strong className="text-[#f0f6fc]">Developer mode</strong> in the top right.
+                  Navigate to{" "}
+                  <code className="font-mono text-xs bg-[#0d1117] px-1.5 py-0.5 rounded border border-[#30363d] text-[#58a6ff] select-all">chrome://extensions</code>{" "}
+                  (or{" "}
+                  <code className="font-mono text-xs bg-[#0d1117] px-1.5 py-0.5 rounded border border-[#30363d] text-[#58a6ff] select-all">edge://extensions</code>{" "}
+                  /{" "}
+                  <code className="font-mono text-xs bg-[#0d1117] px-1.5 py-0.5 rounded border border-[#30363d] text-[#58a6ff] select-all">brave://extensions</code>)
+                  and turn on <strong className="text-[#f0f6fc]">Developer mode</strong> in the top right.
                 </p>
               </div>
             </div>

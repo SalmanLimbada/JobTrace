@@ -435,14 +435,6 @@ export default function SettingsPage() {
       checked: isUrlEnabled,
       onToggle: () => toggleStandardColumn("url"),
     },
-    {
-      id: "keyRequirements",
-      label: "Key Requirements",
-      desc: "Parse qualification bullets into tracker",
-      checked: extensionSettings.extractRequirements,
-      onToggle: () =>
-        updateExtensionSettings({ extractRequirements: !extensionSettings.extractRequirements }),
-    },
   ];
 
   const SECTIONS: { id: SettingsSection; label: string; desc: string }[] = [
@@ -573,7 +565,10 @@ export default function SettingsPage() {
                 </div>
 
                 {/* Extraction Toggle */}
-                <div className="p-5 flex items-start justify-between gap-4">
+                <label
+                  htmlFor="extract-key-requirements-toggle"
+                  className="p-5 flex items-start justify-between gap-4 cursor-pointer"
+                >
                   <div className="space-y-1">
                     <span className="text-xs font-medium text-[#f0f6fc] block">
                       Extract key requirements
@@ -584,6 +579,7 @@ export default function SettingsPage() {
                   </div>
 
                   <input
+                    id="extract-key-requirements-toggle"
                     type="checkbox"
                     checked={extensionSettings.extractRequirements}
                     onChange={(e) =>
@@ -591,7 +587,7 @@ export default function SettingsPage() {
                     }
                     className="mt-1 w-4 h-4 accent-[#58a6ff] cursor-pointer"
                   />
-                </div>
+                </label>
 
                 {/* Destination Choice */}
                 {extensionSettings.extractRequirements && (

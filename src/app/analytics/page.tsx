@@ -393,6 +393,7 @@ export default function AnalyticsPage() {
               cycleLabel={cycleLabel}
               timeframeLabel={timeframeLabel}
               theme={theme}
+              hasAnyJobs={jobs.length > 0}
             />
 
             {/* Summary KPI Cards */}
