@@ -160,7 +160,7 @@ export default function JobBoard({
 
     function handleMouseMove(e: MouseEvent) {
       if (!boardScrollRef.current) return;
-      const dx = e.clientX - panStateRef.current.startX;
+      const dx = (e.clientX - panStateRef.current.startX) * 1.6;
       boardScrollRef.current.scrollLeft = panStateRef.current.startScrollLeft - dx;
     }
 
