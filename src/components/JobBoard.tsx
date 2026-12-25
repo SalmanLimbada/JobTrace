@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useDeferredValue } from "react";
+import { useState, useMemo, useDeferredValue, useRef, useEffect } from "react";
 import type { ApplicationStatus, JobApplication } from "@/types/job";
 import EditJobModal from "@/components/EditJobModal";
 import { getStatusColorFamily, type StatusColorFamily } from "@/components/JobTable";
@@ -148,6 +148,46 @@ export default function JobBoard({
   const [dragOverStatus, setDragOverStatus] = useState<string | null>(null);
   const [expandedCols, setExpandedCols] = useState<Record<string, boolean>>({});
   const [collapsedCols, setCollapsedCols] = useState<Record<string, boolean>>({});
+  const boardScrollRef = useRef<HTMLDivElement>(null);
+  const panStateRef = useRef({ startX: 0, startScrollLeft: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+
+  // Drag-to-pan horizontally on empty board space (never interferes with card drag-and-drop)
+  useEffect(() => {
+    if (!isPanning) return;
+    const el = boardScrollRef.current;
+    if (!el) return;
+
+    function handleMouseMove(e: MouseEvent) {
+      if (!boardScrollRef.current) return;
+      const dx = e.clientX - panStateRef.current.startX;
+      boardScrollRef.current.scrollLeft = panStateRef.current.startScrollLeft - dx;
+    }
+
+    function handleMouseUp() {
+      setIsPanning(false);
+    }
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [isPanning]);
+
+  function handleBoardMouseDown(e: React.MouseEvent<HTMLDivElement>) {
+    if (e.button !== 0 || draggingId) return;
+    const el = boardScrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    // Never hijack drags/clicks on job cards or interactive controls
+    if (target.closest("article, [draggable='true'], button, a, input, select, textarea")) return;
+
+    panStateRef.current = { startX: e.clientX, startScrollLeft: el.scrollLeft };
+    setIsPanning(true);
+  }
 
   const filteredJobs = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
@@ -216,7 +256,7 @@ export default function JobBoard({
   const containerLayoutClass =
     columns.length <= 4
       ? "grid gap-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-4"
-      : "flex gap-3 overflow-x-auto pb-2 snap-x";
+      : `flex gap-3 overflow-x-auto pb-2 ${isPanning ? "cursor-grabbing select-none" : "snap-x cursor-grab"}`;
 
   return (
     <div className="space-y-3">
@@ -257,7 +297,11 @@ export default function JobBoard({
       </div>
 
       {/* Columns */}
-      <div className={containerLayoutClass}>
+      <div
+        ref={boardScrollRef}
+        onMouseDown={handleBoardMouseDown}
+        className={containerLayoutClass}
+      >
         {columns.map((status) => {
           const family = getStatusColorFamily(status);
           const style = FAMILY_STYLES[family];
