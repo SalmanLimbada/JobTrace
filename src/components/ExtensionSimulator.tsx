@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import {
+  extractJobIdFromUrl,
   findDuplicateJob,
   formatDuplicateMessage,
   getLocalDateString,
@@ -27,6 +28,7 @@ interface SamplePosting {
   jobId: string;
   kind: "newgrad" | "intern";
   snippet: string;
+  rawPageText: string;
   requirements: string[];
 }
 
@@ -43,6 +45,8 @@ const SAMPLE_POSTINGS: SamplePosting[] = [
     jobId: "6291044",
     kind: "newgrad",
     snippet: "Build reliable product & inference infrastructure powering millions of daily developers.",
+    rawPageText:
+      "OpenAI Careers · Apply for this job · Software Engineer, New Grad · San Francisco, CA · Compensation: $195,000 - $230,000 · Job ID: 6291044 · Requirements: BS/MS in Computer Science, strong proficiency in Python, TypeScript, or Go, experience building distributed web services.",
     requirements: [
       "BS/MS in Computer Science or equivalent engineering experience",
       "Strong proficiency in Python, TypeScript, or Go",
@@ -61,6 +65,8 @@ const SAMPLE_POSTINGS: SamplePosting[] = [
     jobId: "JR2609184",
     kind: "intern",
     snippet: "Optimize inference kernels and developer tooling across next-generation GPU architectures.",
+    rawPageText:
+      "0000104 NVIDIA Corporation · Deep Learning Software Intern · Locations: US, CA, Santa Clara (Hybrid) · Requisition ID: JR2609184 · Pay: $64/hr · Pursuing BS/MS/PhD in CS/CE, hands-on C++, Python, PyTorch, GPU profiling.",
     requirements: [
       "Pursuing BS/MS/PhD in CS, CE, or Electrical Engineering",
       "Hands-on experience with C++, Python, and PyTorch",
@@ -79,6 +85,8 @@ const SAMPLE_POSTINGS: SamplePosting[] = [
     jobId: "6048211",
     kind: "newgrad",
     snippet: "Matches an existing posting in Demo Mode so you can see real-time duplicate detection.",
+    rawPageText:
+      "Stripe · Software Engineer, New Grad · Seattle, WA (Hybrid) · Req 6048211 · $155k - $175k · BS/MS in CS, distributed systems, APIs, TypeScript, Ruby, Go, or Java.",
     requirements: [
       "BS/MS in Computer Science or equivalent practical experience",
       "Strong fundamentals in distributed systems and APIs",
@@ -99,28 +107,67 @@ function loadLocalJobsList(): JobApplication[] {
   }
 }
 
+function extractSalaryFromText(text: string): string {
+  const match = text.match(/\$\d{2,3}(?:,\d{3}|k)?(?:\s*[-–to]+\s*\$\d{2,3}(?:,\d{3}|k)?)?(?:\s*\/\s*(?:hr|hour|yr|year))?/i);
+  return match ? match[0].trim() : "";
+}
+
+async function requestAiExtraction(
+  payload: { url: string; title?: string; text: string },
+  signal: AbortSignal
+) {
+  const started = performance.now();
+  const res = await fetch("/api/extract-job", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: payload.url.slice(0, 500),
+      title: (payload.title || "").slice(0, 240),
+      text: payload.text.slice(0, 2500),
+    }),
+    signal,
+  });
+  const elapsedMs = Math.round(performance.now() - started);
+  const json = await res.json().catch(() => null);
+  return { status: res.status, ok: res.ok, json, elapsedMs };
+}
+
+function getCurrentTimestamp(): number {
+  return Date.now();
+}
+
 export default function ExtensionSimulator() {
   const { user } = useAuth();
   const [newGradCycle, internCycle] = useMemo(() => getDemoCycles(), []);
 
+  const [mode, setMode] = useState<"samples" | "custom">("samples");
   const [selectedId, setSelectedId] = useState<string>(SAMPLE_POSTINGS[0].id);
   const selected = useMemo(
     () => SAMPLE_POSTINGS.find((p) => p.id === selectedId) ?? SAMPLE_POSTINGS[0],
     [selectedId]
   );
 
+  // Custom paste inputs
+  const [customUrl, setCustomUrl] = useState("");
+  const [customText, setCustomText] = useState("");
+
+  // Popup form fields
   const [isScanning, setIsScanning] = useState(false);
   const [company, setCompany] = useState(selected.company);
   const [role, setRole] = useState(selected.role);
   const [location, setLocation] = useState(selected.location);
   const [salary, setSalary] = useState(selected.salary);
+  const [jobId, setJobId] = useState(selected.jobId);
+  const [activeUrl, setActiveUrl] = useState(selected.url);
   const [status, setStatus] = useState<ApplicationStatus>("Applied");
   const [cycle, setCycle] = useState(selected.kind === "newgrad" ? newGradCycle : internCycle);
   const [requirements, setRequirements] = useState<string[]>(selected.requirements);
 
+  const [extractMeta, setExtractMeta] = useState<{ label: string; isError?: boolean } | null>(null);
   const [localJobs, setLocalJobs] = useState<JobApplication[]>([]);
   const [savedNotice, setSavedNotice] = useState<{ message: string; savedToTracker: boolean } | null>(null);
-  const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScanAtRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
@@ -128,27 +175,137 @@ export default function ExtensionSimulator() {
     });
     return () => {
       cancelAnimationFrame(rafId);
-      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+      abortRef.current?.abort();
     };
   }, []);
 
-  const triggerScan = (posting: SamplePosting) => {
-    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
-    setSelectedId(posting.id);
+  const runLiveAiExtraction = async (payload: {
+    url: string;
+    title?: string;
+    text: string;
+    fallback?: SamplePosting;
+  }) => {
+    const now = getCurrentTimestamp();
+    if (now - lastScanAtRef.current < 1000) {
+      setExtractMeta({ label: "Please wait a moment before scanning again.", isError: true });
+      return;
+    }
+    lastScanAtRef.current = now;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setSavedNotice(null);
+    setExtractMeta(null);
     setIsScanning(true);
 
-    scanTimerRef.current = setTimeout(() => {
-      setCompany(posting.company);
-      setRole(posting.role);
-      setLocation(posting.location);
-      setSalary(posting.salary);
-      setStatus("Applied");
-      setCycle(posting.kind === "newgrad" ? newGradCycle : internCycle);
-      setRequirements(posting.requirements);
-      setLocalJobs(loadLocalJobsList());
+    try {
+      const { status: httpStatus, ok, json, elapsedMs } = await requestAiExtraction(
+        payload,
+        controller.signal
+      );
+
+      if (httpStatus === 429) {
+        const wait = json?.retryAfterSec ? ` Try again in ${json.retryAfterSec}s.` : "";
+        if (payload.fallback) {
+          applyFallback(payload.fallback);
+          setExtractMeta({ label: `Rate limited — loaded local fallback.${wait}`, isError: true });
+        } else {
+          setExtractMeta({ label: `Rate limit reached.${wait}`, isError: true });
+        }
+        return;
+      }
+
+      if (ok && json?.ok) {
+        const extractedId = json.jobId || extractJobIdFromUrl(payload.url) || payload.fallback?.jobId || "";
+        const detectedSalary = payload.fallback?.salary || extractSalaryFromText(payload.text);
+        const extractedRole = json.role || payload.fallback?.role || "";
+        const isIntern = /\bintern\b|\bco-?op\b/i.test(extractedRole);
+
+        setCompany(json.company || payload.fallback?.company || "");
+        setRole(extractedRole);
+        setLocation(json.location || payload.fallback?.location || "");
+        setSalary(detectedSalary);
+        setJobId(extractedId);
+        setActiveUrl(payload.url || "#");
+        setStatus("Applied");
+        setCycle(isIntern ? internCycle : newGradCycle);
+        setRequirements(payload.fallback?.requirements || []);
+        setLocalJobs(loadLocalJobsList());
+        setExtractMeta({ label: `AI extracted in ${elapsedMs}ms` });
+        return;
+      }
+
+      if (payload.fallback) {
+        applyFallback(payload.fallback);
+        setExtractMeta({ label: "Extracted via local fallback" });
+      } else {
+        const fallbackId = extractJobIdFromUrl(payload.url) || "";
+        setJobId(fallbackId);
+        setActiveUrl(payload.url || "#");
+        setSalary(extractSalaryFromText(payload.text));
+        setExtractMeta({
+          label: "Could not auto-extract all fields — paste more posting text or edit manually.",
+          isError: true,
+        });
+      }
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
+      if (payload.fallback) {
+        applyFallback(payload.fallback);
+        setExtractMeta({ label: "Extracted via local fallback" });
+      } else {
+        setExtractMeta({ label: "Extraction failed — check your connection and retry.", isError: true });
+      }
+    } finally {
       setIsScanning(false);
-    }, 380);
+    }
+  };
+
+  const applyFallback = (posting: SamplePosting) => {
+    setCompany(posting.company);
+    setRole(posting.role);
+    setLocation(posting.location);
+    setSalary(posting.salary);
+    setJobId(posting.jobId);
+    setActiveUrl(posting.url);
+    setStatus("Applied");
+    setCycle(posting.kind === "newgrad" ? newGradCycle : internCycle);
+    setRequirements(posting.requirements);
+    setLocalJobs(loadLocalJobsList());
+  };
+
+  const handleSelectSample = (posting: SamplePosting) => {
+    setMode("samples");
+    setSelectedId(posting.id);
+    void runLiveAiExtraction({
+      url: posting.url,
+      title: `${posting.role} - ${posting.company}`,
+      text: posting.rawPageText,
+      fallback: posting,
+    });
+  };
+
+  const handleCustomExtract = () => {
+    const trimmedUrl = customUrl.trim();
+    const trimmedText = customText.trim();
+    if (!trimmedUrl && !trimmedText) {
+      setExtractMeta({ label: "Paste a job URL or job description text first.", isError: true });
+      return;
+    }
+    void runLiveAiExtraction({
+      url: trimmedUrl,
+      text: trimmedText,
+    });
+  };
+
+  const handleRescan = () => {
+    if (mode === "custom") {
+      handleCustomExtract();
+    } else {
+      handleSelectSample(selected);
+    }
   };
 
   const duplicateMatch = useMemo(() => {
@@ -157,13 +314,13 @@ export default function ExtensionSimulator() {
       {
         company,
         role,
-        url: selected.url,
-        jobId: selected.jobId,
+        url: activeUrl,
+        jobId: jobId || undefined,
         appliedDate: getLocalDateString(),
       },
       localJobs
     );
-  }, [isScanning, company, role, selected.url, selected.jobId, localJobs]);
+  }, [isScanning, company, role, activeUrl, jobId, localJobs]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,25 +328,29 @@ export default function ExtensionSimulator() {
 
     const today = getLocalDateString();
     const nowIso = new Date().toISOString();
+    const rawUrl = activeUrl.trim();
+    const cleanUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : "#";
     const newJob: JobApplication = {
       id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       company: company.trim(),
       role: role.trim(),
       status,
       appliedDate: today,
-      url: selected.url,
-      notes: `Clipped via JobTrace Extension Simulator (${selected.source}).`,
-      keyRequirements: requirements,
+      url: cleanUrl,
+      notes:
+        mode === "custom"
+          ? "Clipped via JobTrace Extension Simulator (Live AI Extraction)."
+          : `Clipped via JobTrace Extension Simulator (${selected.source}).`,
+      keyRequirements: requirements.length > 0 ? requirements : undefined,
       salary: salary.trim() || undefined,
       location: location.trim() || undefined,
-      jobId: selected.jobId,
+      jobId: jobId.trim() || extractJobIdFromUrl(cleanUrl) || undefined,
       cycle,
       statusHistory: [{ status, at: nowIso }],
       createdAt: nowIso,
     };
 
     if (user) {
-      // Signed-in users: keep simulator strictly sandboxed so real Supabase data is untouched
       setLocalJobs((prev) => [newJob, ...prev]);
       setSavedNotice({
         message: "Simulated clip complete (your signed-in account was not modified).",
@@ -227,11 +388,11 @@ export default function ExtensionSimulator() {
             Interactive Extension Preview
           </h2>
           <p className="text-xs text-[#8b949e] mt-0.5">
-            Try the extension popup right in your browser — no Chrome install required.
+            Runs the same live AI extraction &amp; duplicate detection as the Chrome extension — no install required.
           </p>
         </div>
         <span className="inline-flex items-center self-start sm:self-auto px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-[#c98850]/15 text-[#c98850] border border-[#c98850]/30">
-          Live Simulator
+          Live AI Simulator
         </span>
       </div>
 
@@ -244,7 +405,7 @@ export default function ExtensionSimulator() {
             <span className="w-2.5 h-2.5 rounded-full bg-[#30363d]" />
           </div>
           <div className="flex-1 min-w-[180px] truncate font-mono text-[11px] text-[#8b949e] bg-[#161b22] border border-[#30363d] rounded-md px-2.5 py-1">
-            {selected.url}
+            {mode === "custom" ? customUrl.trim() || "Paste any job posting URL below…" : activeUrl}
           </div>
           <div
             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[#c98850]/40 bg-[#161b22] text-[11px] font-medium text-[#f0f6fc] shrink-0"
@@ -280,58 +441,129 @@ export default function ExtensionSimulator() {
           </div>
         </div>
 
-        {/* Body: Left Sample Page Picker + Right Extension Popup Replica */}
+        {/* Body: Left Sample/Custom Input + Right Extension Popup Replica */}
         <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left: Sample Job Pages */}
+          {/* Left Column */}
           <div className="lg:col-span-6 space-y-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8b949e]">
-              1. Pick a sample job page
+            {/* Mode Switcher */}
+            <div className="inline-flex items-center rounded-lg border border-[#30363d] bg-[#0d1117] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setMode("samples")}
+                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  mode === "samples"
+                    ? "bg-[#21262d] text-[#f0f6fc]"
+                    : "text-[#8b949e] hover:text-[#c9d1d9]"
+                }`}
+              >
+                Sample Job Pages
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("custom");
+                  setSavedNotice(null);
+                  setExtractMeta(null);
+                }}
+                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  mode === "custom"
+                    ? "bg-[#21262d] text-[#f0f6fc]"
+                    : "text-[#8b949e] hover:text-[#c9d1d9]"
+                }`}
+              >
+                Paste Any Real Job
+              </button>
             </div>
 
-            <div className="space-y-2">
-              {SAMPLE_POSTINGS.map((posting) => {
-                const isActive = posting.id === selected.id;
-                return (
-                  <button
-                    key={posting.id}
-                    type="button"
-                    onClick={() => triggerScan(posting)}
-                    className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer ${
-                      isActive
-                        ? "border-[#58a6ff]/60 bg-[#0d1117]"
-                        : "border-[#30363d] bg-[#0d1117]/50 hover:bg-[#0d1117] hover:border-[#8b949e]/60"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#f0f6fc]">
-                        {posting.company} — {posting.role}
-                      </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#21262d] text-[#8b949e] border border-[#30363d] shrink-0">
-                        {posting.source}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#8b949e] mt-1">{posting.snippet}</p>
-                    <div className="flex items-center gap-2 mt-2 text-[10px] text-[#8b949e]">
-                      <span className="px-1.5 py-0.5 rounded bg-[#161b22] border border-[#30363d] text-[#c9d1d9]">
-                        {posting.badge}
-                      </span>
-                      <span>{posting.location}</span>
-                      <span>·</span>
-                      <span className="font-mono">{posting.salary}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {mode === "samples" ? (
+              <>
+                <div className="space-y-2">
+                  {SAMPLE_POSTINGS.map((posting) => {
+                    const isActive = posting.id === selected.id;
+                    return (
+                      <button
+                        key={posting.id}
+                        type="button"
+                        onClick={() => handleSelectSample(posting)}
+                        disabled={isScanning}
+                        className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
+                          isActive
+                            ? "border-[#58a6ff]/60 bg-[#0d1117]"
+                            : "border-[#30363d] bg-[#0d1117]/50 hover:bg-[#0d1117] hover:border-[#8b949e]/60"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#f0f6fc]">
+                            {posting.company} — {posting.role}
+                          </span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#21262d] text-[#8b949e] border border-[#30363d] shrink-0">
+                            {posting.source}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#8b949e] mt-1">{posting.snippet}</p>
+                        <div className="flex items-center gap-2 mt-2 text-[10px] text-[#8b949e]">
+                          <span className="px-1.5 py-0.5 rounded bg-[#161b22] border border-[#30363d] text-[#c9d1d9]">
+                            {posting.badge}
+                          </span>
+                          <span>{posting.location}</span>
+                          <span>·</span>
+                          <span className="font-mono">{posting.salary}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <p className="text-[11px] text-[#8b949e] leading-relaxed">
-              Tip: If you&apos;re in <strong className="text-[#c9d1d9]">Demo Mode</strong>, pick{" "}
-              <strong className="text-[#c9d1d9]">Stripe</strong> to see real-time duplicate detection, or save{" "}
-              <strong className="text-[#c9d1d9]">OpenAI / NVIDIA</strong> and view it live in your tracker.
-            </p>
+                <p className="text-[11px] text-[#8b949e] leading-relaxed">
+                  Click any card to run live AI extraction via <code className="font-mono text-[#c9d1d9]">/api/extract-job</code>,
+                  or switch to <strong className="text-[#c9d1d9]">Paste Any Real Job</strong> to test your own posting.
+                </p>
+              </>
+            ) : (
+              <div className="space-y-3 rounded-lg border border-[#30363d] bg-[#0d1117] p-3.5 text-xs">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-medium text-[#8b949e] uppercase tracking-wide">
+                    Job Posting URL (optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={customUrl}
+                    onChange={(e) => setCustomUrl(e.target.value)}
+                    placeholder="https://boards.greenhouse.io/company/jobs/123456"
+                    className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-1.5 text-xs text-[#f0f6fc] placeholder-[#8b949e] outline-none focus:border-[#58a6ff]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-medium text-[#8b949e] uppercase tracking-wide">
+                    Messy Job Posting Text / Description
+                  </label>
+                  <textarea
+                    rows={6}
+                    value={customText}
+                    onChange={(e) => setCustomText(e.target.value)}
+                    placeholder="Copy & paste text from any LinkedIn, Workday, Greenhouse, or Lever job page…"
+                    className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-2 text-xs text-[#f0f6fc] placeholder-[#8b949e] outline-none focus:border-[#58a6ff] resize-y"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCustomExtract}
+                  disabled={isScanning || (!customUrl.trim() && !customText.trim())}
+                  className="w-full py-2 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#f0f6fc] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isScanning ? "Extracting with AI…" : "Extract with AI →"}
+                </button>
+
+                <p className="text-[11px] text-[#8b949e]">
+                  Uses the exact same Groq/Gemini extraction pipeline and URL Job ID parser as the real extension.
+                </p>
+              </div>
+            )}
           </div>
 
-          {/* Right: Extension Popup Card */}
+          {/* Right Column: Extension Popup Card */}
           <div className="lg:col-span-6 flex justify-center lg:justify-end">
             <div className="w-full max-w-[360px] rounded-xl border border-[#30363d] bg-[#0d1117] shadow-2xl overflow-hidden">
               {/* Popup Header */}
@@ -368,14 +600,28 @@ export default function ExtensionSimulator() {
 
                 <button
                   type="button"
-                  onClick={() => triggerScan(selected)}
-                  className="text-[11px] text-[#8b949e] hover:text-[#f0f6fc] px-2 py-0.5 rounded border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] transition-colors cursor-pointer"
+                  onClick={handleRescan}
+                  disabled={isScanning}
+                  className="text-[11px] text-[#8b949e] hover:text-[#f0f6fc] px-2 py-0.5 rounded border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {isScanning ? "Scanning…" : "Re-scan"}
+                  {isScanning ? "Scanning…" : "Re-scan AI"}
                 </button>
               </div>
 
               <form onSubmit={handleSave} className="p-3.5 space-y-2.5 text-xs">
+                {/* Extraction Status Meta */}
+                {extractMeta && (
+                  <div
+                    className={`rounded-md px-2.5 py-1.5 text-[11px] border ${
+                      extractMeta.isError
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                        : "border-[#58a6ff]/30 bg-[#58a6ff]/10 text-[#58a6ff]"
+                    }`}
+                  >
+                    {extractMeta.label}
+                  </div>
+                )}
+
                 {/* Duplicate Warning Banner */}
                 {duplicateMatch && (
                   <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300 space-y-0.5">
@@ -404,7 +650,7 @@ export default function ExtensionSimulator() {
                   <div className="py-10 text-center space-y-2">
                     <div className="inline-block w-4 h-4 rounded-full border-2 border-[#58a6ff] border-t-transparent animate-spin" />
                     <p className="text-[11px] text-[#8b949e]">
-                      Extracting posting fields from {selected.source}…
+                      Running live AI extraction…
                     </p>
                   </div>
                 ) : (
@@ -442,7 +688,7 @@ export default function ExtensionSimulator() {
                           type="text"
                           value={location}
                           onChange={(e) => setLocation(e.target.value)}
-                          className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2 py-1.5 text-xs text-[#f0f6fc] outline-none focus:border-[#58a6ff]"
+                          className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-1.5 text-xs text-[#f0f6fc] outline-none focus:border-[#58a6ff]"
                         />
                       </div>
                       <div className="space-y-1">
@@ -453,7 +699,7 @@ export default function ExtensionSimulator() {
                           type="text"
                           value={salary}
                           onChange={(e) => setSalary(e.target.value)}
-                          className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2 py-1.5 text-xs text-[#f0f6fc] outline-none focus:border-[#58a6ff]"
+                          className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-1.5 text-xs text-[#f0f6fc] outline-none focus:border-[#58a6ff]"
                         />
                       </div>
                     </div>
@@ -489,29 +735,36 @@ export default function ExtensionSimulator() {
                       </div>
                     </div>
 
-                    {/* Extracted Key Requirements */}
-                    <div className="space-y-1 pt-0.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-medium text-[#8b949e] uppercase tracking-wide">
-                          AI-Extracted Requirements
-                        </span>
-                        <span className="font-mono text-[10px] text-[#8b949e]">
-                          ID: {selected.jobId}
-                        </span>
+                    {/* Job ID & Extracted Key Requirements */}
+                    {(jobId || requirements.length > 0) && (
+                      <div className="space-y-1 pt-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-medium text-[#8b949e] uppercase tracking-wide">
+                            {requirements.length > 0 ? "Extracted Requirements" : "Extracted Job ID"}
+                          </span>
+                          {jobId && (
+                            <span className="font-mono text-[10px] text-[#8b949e]">
+                              ID: {jobId}
+                            </span>
+                          )}
+                        </div>
+                        {requirements.length > 0 && (
+                          <ul className="rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-2 space-y-1 text-[11px] text-[#c9d1d9]">
+                            {requirements.map((req, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5">
+                                <span className="text-[#58a6ff] mt-0.5">•</span>
+                                <span>{req}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
-                      <ul className="rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-2 space-y-1 text-[11px] text-[#c9d1d9]">
-                        {requirements.map((req, idx) => (
-                          <li key={idx} className="flex items-start gap-1.5">
-                            <span className="text-[#58a6ff] mt-0.5">•</span>
-                            <span>{req}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                    )}
 
                     <button
                       type="submit"
-                      className="w-full py-2 px-3 rounded-md bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-medium transition-colors cursor-pointer"
+                      disabled={!company.trim() || !role.trim()}
+                      className="w-full py-2 px-3 rounded-md bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {duplicateMatch ? "Save Anyway to JobTrace" : "Save Application to JobTrace"}
                     </button>
