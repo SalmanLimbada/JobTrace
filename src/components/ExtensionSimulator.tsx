@@ -233,7 +233,7 @@ export default function ExtensionSimulator() {
         setCycle(isIntern ? internCycle : newGradCycle);
         setRequirements(payload.fallback?.requirements || []);
         setLocalJobs(loadLocalJobsList());
-        setExtractMeta({ label: `AI extracted in ${elapsedMs}ms` });
+        setExtractMeta({ label: `Extracted in ${elapsedMs}ms` });
         return;
       }
 
@@ -339,7 +339,7 @@ export default function ExtensionSimulator() {
       url: cleanUrl,
       notes:
         mode === "custom"
-          ? "Clipped via JobTrace Extension Simulator (Live AI Extraction)."
+          ? "Clipped via JobTrace Extension Simulator."
           : `Clipped via JobTrace Extension Simulator (${selected.source}).`,
       keyRequirements: requirements.length > 0 ? requirements : undefined,
       salary: salary.trim() || undefined,
@@ -388,11 +388,11 @@ export default function ExtensionSimulator() {
             Interactive Extension Preview
           </h2>
           <p className="text-xs text-[#8b949e] mt-0.5">
-            Runs the same live AI extraction &amp; duplicate detection as the Chrome extension — no install required.
+            Runs the same live extraction &amp; duplicate detection as the Chrome extension — no install required.
           </p>
         </div>
         <span className="inline-flex items-center self-start sm:self-auto px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-[#c98850]/15 text-[#c98850] border border-[#c98850]/30">
-          Live AI Simulator
+          Live Preview
         </span>
       </div>
 
@@ -515,8 +515,8 @@ export default function ExtensionSimulator() {
                 </div>
 
                 <p className="text-[11px] text-[#8b949e] leading-relaxed">
-                  Click any card to run live AI extraction via <code className="font-mono text-[#c9d1d9]">/api/extract-job</code>,
-                  or switch to <strong className="text-[#c9d1d9]">Paste Any Real Job</strong> to test your own posting.
+                  Click any card to test live extraction, or switch to{" "}
+                  <strong className="text-[#c9d1d9]">Paste Any Real Job</strong> to test your own posting.
                 </p>
               </>
             ) : (
@@ -553,11 +553,11 @@ export default function ExtensionSimulator() {
                   disabled={isScanning || (!customUrl.trim() && !customText.trim())}
                   className="w-full py-2 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#f0f6fc] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {isScanning ? "Extracting with AI…" : "Extract with AI →"}
+                  {isScanning ? "Extracting…" : "Extract Details →"}
                 </button>
 
                 <p className="text-[11px] text-[#8b949e]">
-                  Uses the exact same Groq/Gemini extraction pipeline and URL Job ID parser as the real extension.
+                  Uses the same extraction pipeline and URL Job ID parser as the Chrome extension.
                 </p>
               </div>
             )}
@@ -604,7 +604,7 @@ export default function ExtensionSimulator() {
                   disabled={isScanning}
                   className="text-[11px] text-[#8b949e] hover:text-[#f0f6fc] px-2 py-0.5 rounded border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {isScanning ? "Scanning…" : "Re-scan AI"}
+                  {isScanning ? "Scanning…" : "Re-scan"}
                 </button>
               </div>
 
@@ -650,7 +650,7 @@ export default function ExtensionSimulator() {
                   <div className="py-10 text-center space-y-2">
                     <div className="inline-block w-4 h-4 rounded-full border-2 border-[#58a6ff] border-t-transparent animate-spin" />
                     <p className="text-[11px] text-[#8b949e]">
-                      Running live AI extraction…
+                      Extracting job details…
                     </p>
                   </div>
                 ) : (
