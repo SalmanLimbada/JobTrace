@@ -133,9 +133,9 @@ export default function ExtensionPage() {
             <div className="p-4 flex gap-3">
               <span className="font-mono text-[#58a6ff] font-bold">02</span>
               <div>
-                <p className="font-medium text-[#f0f6fc]">Click Capture</p>
+                <p className="font-medium text-[#f0f6fc]">Auto-capture &amp; refine</p>
                 <p className="text-[#8b949e] mt-0.5">
-                  Scrapes the configured fields (company, role, salary, location, posting URL, and core requirements).
+                  Automatically extracts company, role, salary, location, posting URL, and key requirements (use Re-scan anytime to refresh).
                 </p>
               </div>
             </div>

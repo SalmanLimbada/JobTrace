@@ -421,6 +421,12 @@ export default function JobTable({
     } catch {}
   }
 
+  const customFieldsMap = useMemo(() => {
+    const map = new Map<string, (typeof customFields)[number]>();
+    for (const f of customFields) map.set(f.id, f);
+    return map;
+  }, [customFields]);
+
   function getColumnLabel(colId: string): string {
     if (colId === "keyRequirements") {
       return "Key Requirements";
@@ -428,8 +434,7 @@ export default function JobTable({
     if (colId in STANDARD_COLUMN_NAMES) {
       return STANDARD_COLUMN_NAMES[colId as keyof StandardColumnsSettings];
     }
-    const custom = customFields.find((f) => f.id === colId);
-    return custom?.name || colId;
+    return customFieldsMap.get(colId)?.name || colId;
   }
 
   // Distinct statuses from user settings + any existing jobs (memoized to keep stable reference)
@@ -486,7 +491,7 @@ export default function JobTable({
     } else {
       setThumbStyle((prev) => (prev.opacity === 0 ? prev : { ...prev, opacity: 0 }));
     }
-  }, [filterStatus, topStatuses, overflowStatuses]);
+  }, [filterStatus, topStatuses, overflowStatuses, statusCounts, filterStyle]);
 
   // Memoized search index per job (precomputed once when jobs change, zero regex overhead per keystroke)
   const searchIndexMap = useMemo(() => {
@@ -650,6 +655,7 @@ export default function JobTable({
         return;
       }
 
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const key = e.key.toLowerCase();
 
       // Focus Search
@@ -657,17 +663,6 @@ export default function JobTable({
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
-        return;
-      }
-
-      // Add Job
-      if (key === shortcuts.addJob?.toLowerCase()) {
-        e.preventDefault();
-        const input = document.getElementById("new-job-company-input");
-        if (input) {
-          input.focus();
-          input.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
         return;
       }
     }
@@ -680,6 +675,7 @@ export default function JobTable({
     isImportModalOpen,
     isExportModalOpen,
     isCleanUpModalOpen,
+    isBatchAssignModalOpen,
     jobToDelete,
     viewingDetail,
     selectedRequirementsJob,
@@ -830,7 +826,7 @@ export default function JobTable({
         );
       }
       default: {
-        const customField = customFields.find((f) => f.id === colId);
+        const customField = customFieldsMap.get(colId);
         const val = getFieldValue(job, colId)?.trim();
         if (!val) {
           return (
@@ -917,9 +913,7 @@ export default function JobTable({
             <button
               type="button"
               onClick={() => {
-                const input = document.getElementById("new-job-company-input");
-                input?.focus();
-                input?.scrollIntoView({ behavior: "smooth", block: "center" });
+                window.dispatchEvent(new Event("jobtrace_open_add_form"));
               }}
               className="px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-900 text-xs font-semibold transition-colors cursor-pointer"
             >
@@ -1715,7 +1709,7 @@ export default function JobTable({
         onClose={() => setEditingJob(null)}
         onSave={onSaveEdit}
         onDelete={onDeleteJob}
-        existingJobs={jobs}
+        existingJobs={allJobs || jobs}
       />
 
       <SimpleRequirementsDrawer
@@ -1746,7 +1740,7 @@ export default function JobTable({
         <ExportCSVModal
           isOpen={isExportModalOpen}
           onClose={() => setIsExportModalOpen(false)}
-          allJobs={jobs}
+          allJobs={allJobs || jobs}
           filteredJobs={sortedJobs}
           customFields={customFields}
         />
@@ -1757,6 +1751,7 @@ export default function JobTable({
           isOpen={isCleanUpModalOpen}
           onClose={() => setIsCleanUpModalOpen(false)}
           jobs={jobs}
+          totalAllJobsCount={(allJobs || jobs).length}
           onDeleteJobs={onDeleteJobs}
           onDeleteJob={onDeleteJob}
           statuses={statuses}

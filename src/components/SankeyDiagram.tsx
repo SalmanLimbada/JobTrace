@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import Link from "next/link";
 import type { JobApplication } from "@/types/job";
 
@@ -131,8 +131,15 @@ export default function SankeyDiagram({
   hasAnyJobs = true,
 }: SankeyDiagramProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const isDark = theme === "dark";
   const bgColor = isDark ? "#161b22" : "#ffffff";
@@ -181,7 +188,7 @@ export default function SankeyDiagram({
         if (s === "Offer") {
           offers++;
           bucket.offer++;
-        } else if (s === "Rejected") {
+        } else if (s === "Rejected" || s === "Withdrawn" || s === "Role Closed" || s === "Other") {
           rejectedAfterProg++;
           bucket.rejected++;
         } else {
@@ -283,10 +290,10 @@ export default function SankeyDiagram({
         const tgt = nodeById.get(l.target);
         if (!src || !tgt || l.value <= 0) return null;
 
-        const sh = Math.max(2, (l.value / src.count) * src.h);
-        const th = Math.max(2, (l.value / tgt.count) * tgt.h);
         const sOff = outOffset.get(src.id) || 0;
         const tOff = inOffset.get(tgt.id) || 0;
+        const sh = Math.min(Math.max(1.5, (l.value / src.count) * src.h), Math.max(0.5, src.h - sOff));
+        const th = Math.min(Math.max(1.5, (l.value / tgt.count) * tgt.h), Math.max(0.5, tgt.h - tOff));
         outOffset.set(src.id, sOff + sh);
         inOffset.set(tgt.id, tOff + th);
 
@@ -379,10 +386,12 @@ export default function SankeyDiagram({
       if (!blob) throw new Error("Failed to render PNG");
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       setCopyState("copied");
-      setTimeout(() => setCopyState("idle"), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopyState("idle"), 1800);
     } catch {
       setCopyState("error");
-      setTimeout(() => setCopyState("idle"), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopyState("idle"), 2000);
     }
   }
 
@@ -395,7 +404,7 @@ export default function SankeyDiagram({
     a.href = url;
     a.download = `jobtrace-${slug}-flow.png`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   const stageHeaders = [

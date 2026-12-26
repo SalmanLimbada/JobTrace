@@ -25,10 +25,12 @@ export default function CSVImportModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const parseRequestIdRef = useRef(0);
 
   // Reset state on open/close
   useEffect(() => {
     if (!isOpen) {
+      parseRequestIdRef.current++;
       setFile(null);
       setParseResult(null);
       setErrorMsg(null);
@@ -64,6 +66,7 @@ export default function CSVImportModal({
       return;
     }
 
+    const reqId = ++parseRequestIdRef.current;
     try {
       let result: CSVParseResult;
       if (isXlsx) {
@@ -72,9 +75,11 @@ export default function CSVImportModal({
         const text = await selectedFile.text();
         result = parseApplicationsFromCSV(text);
       }
+      if (reqId !== parseRequestIdRef.current) return;
       setFile(selectedFile);
       setParseResult(result);
     } catch (err: unknown) {
+      if (reqId !== parseRequestIdRef.current) return;
       setFile(null);
       setParseResult(null);
       const msg = err instanceof Error ? err.message : "Failed to parse file.";

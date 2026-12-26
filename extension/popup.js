@@ -308,9 +308,8 @@ function scrapePageDetails() {
               }
             }
             if (json.description && result.keyRequirements.length === 0) {
-              const tmp = document.createElement("div");
-              tmp.innerHTML = json.description;
-              const lis = tmp.querySelectorAll("li");
+              const doc = new DOMParser().parseFromString(String(json.description), "text/html");
+              const lis = doc.querySelectorAll("li");
               if (lis.length > 0) {
                 const bullets = Array.from(lis)
                   .map(li => decodeHTMLEntities(li.textContent))
@@ -1020,7 +1019,7 @@ function renderRequirements(bullets) {
     row.className = "req-item";
     row.innerHTML = `
       <span class="req-bullet">•</span>
-      <span class="req-text">${bullet.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>
+      <span class="req-text">${escapeHtml(bullet)}</span>
       <button type="button" class="req-remove" title="Remove requirement" data-idx="${idx}">×</button>
     `;
     reqsList.appendChild(row);
@@ -1575,11 +1574,13 @@ function renderCustomFields() {
   container.innerHTML = "";
 
   extensionCustomFields.forEach((field) => {
+    const safeId = escapeHtml(String(field.id || ""));
+    const safeName = escapeHtml(String(field.name || ""));
     const row = document.createElement("div");
     row.className = "form-group";
     row.innerHTML = `
-      <label for="custom_field_${field.id}">${escapeHtml(field.name)}</label>
-      <input type="text" class="custom-field-input" id="custom_field_${field.id}" data-id="${field.id}" data-name="${escapeHtml(field.name)}" placeholder="Enter ${escapeHtml(field.name)}..." />
+      <label for="custom_field_${safeId}">${safeName}</label>
+      <input type="text" class="custom-field-input" id="custom_field_${safeId}" data-id="${safeId}" data-name="${safeName}" placeholder="Enter ${safeName}..." />
     `;
     container.appendChild(row);
   });
@@ -1661,7 +1662,7 @@ function renderSettingsCustomFields() {
 
     item.innerHTML = `
       <span style="color: #c9d1d9; font-weight: 500;">${escapeHtml(field.name)}</span>
-      <button type="button" class="del-custom-btn" data-id="${field.id}" style="background: none; border: none; color: #8b949e; font-size: 14px; cursor: pointer; padding: 0 4px; line-height: 1;">×</button>
+      <button type="button" class="del-custom-btn" data-id="${escapeHtml(String(field.id || ""))}" style="background: none; border: none; color: #8b949e; font-size: 14px; cursor: pointer; padding: 0 4px; line-height: 1;">×</button>
     `;
 
     item.querySelector(".del-custom-btn").addEventListener("click", async () => {
@@ -1787,11 +1788,45 @@ function setupSettingsEvents() {
   });
 }
 
+function isJobTraceTab(tab) {
+  if (!tab?.id || !tab?.url) return false;
+  try {
+    const u = new URL(tab.url);
+    const host = u.hostname.toLowerCase();
+    if (host === "job-trace-web.vercel.app") return true;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return !tab.title || /job\s*trace/i.test(tab.title);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function renderStatusSelect(statuses) {
+  const select = document.getElementById("status");
+  if (!select) return;
+  const list = Array.isArray(statuses) && statuses.length > 0
+    ? statuses
+    : ["Applied", "Interview", "Offer", "Rejected", "Other"];
+  const currentVal = select.value;
+  select.innerHTML = "";
+  list.forEach((s) => {
+    const opt = document.createElement("option");
+    opt.value = s;
+    opt.textContent = s;
+    select.appendChild(opt);
+  });
+  if (list.includes(currentVal)) {
+    select.value = currentVal;
+  }
+}
+
 async function syncExtensionSettingsToOpenTabs(settings) {
   try {
     const tabs = await chrome.tabs.query({});
     for (const t of tabs) {
-      if (t.id && t.url && (t.url.includes("localhost") || t.url.includes("127.0.0.1") || t.url.includes("jobtrace") || t.url.includes("job-trace") || t.url.includes("vercel.app"))) {
+      if (isJobTraceTab(t)) {
         chrome.scripting.executeScript({
           target: { tabId: t.id },
           func: (s) => {
@@ -1811,7 +1846,7 @@ async function syncNewFieldToOpenTabs(newField) {
   try {
     const tabs = await chrome.tabs.query({});
     for (const t of tabs) {
-      if (t.url && (t.url.includes("localhost") || t.url.includes("jobtrace") || t.url.includes("job-trace") || t.url.includes("vercel.app"))) {
+      if (isJobTraceTab(t)) {
         chrome.scripting.executeScript({
           target: { tabId: t.id },
           func: (field) => {
@@ -1870,6 +1905,7 @@ async function loadSettings() {
       "cachedApplications",
       "cycles",
       "activeCycle",
+      "statuses",
     ]);
     if (stored.extensionSettings) {
       extensionSettings = { ...extensionSettings, ...stored.extensionSettings };
@@ -1884,7 +1920,7 @@ async function loadSettings() {
     if (stored.customFields) {
       tableCustomFields = stored.customFields;
     }
-    if (stored.cachedApplications && Array.isArray(stored.cachedApplications) && stored.cachedApplications.length > 0) {
+    if (Array.isArray(stored.cachedApplications)) {
       cachedApplications = stored.cachedApplications;
     }
     if (Array.isArray(stored.cycles)) {
@@ -1893,19 +1929,14 @@ async function loadSettings() {
     if (typeof stored.activeCycle === "string") {
       activeCycle = stored.activeCycle;
     }
+    if (Array.isArray(stored.statuses) && stored.statuses.length > 0) {
+      renderStatusSelect(stored.statuses);
+    }
 
     // 2. Query open tabs to sync live settings, auth, and applications from JobTrace web app
     const tabs = await chrome.tabs.query({});
     for (const t of tabs) {
-      if (
-        t.url &&
-        (t.url.includes("localhost") ||
-         t.url.includes("127.0.0.1") ||
-         t.url.includes("jobtrace") ||
-         t.url.includes("job-trace") ||
-         t.url.includes("vercel.app") ||
-         (t.title && /job\s*trace/i.test(t.title)))
-      ) {
+      if (isJobTraceTab(t)) {
         try {
           const [res] = await chrome.scripting.executeScript({
             target: { tabId: t.id },
@@ -1916,6 +1947,7 @@ async function loadSettings() {
               const cachedAppsRaw = localStorage.getItem("jobtrace_cached_applications");
               const cyclesRaw = localStorage.getItem("jobtrace_cycles_v1");
               const activeCycleRaw = localStorage.getItem("jobtrace_active_cycle_v1");
+              const statusesRaw = localStorage.getItem("jobtrace_statuses_v1");
 
               let auth = null;
               for (let i = 0; i < localStorage.length; i++) {
@@ -1947,12 +1979,18 @@ async function loadSettings() {
                 try { cycles = JSON.parse(cyclesRaw); } catch (e) {}
               }
 
+              let statuses = null;
+              if (statusesRaw) {
+                try { statuses = JSON.parse(statusesRaw); } catch (e) {}
+              }
+
               return {
                 settings: ext ? JSON.parse(ext) : null,
                 standardColumns: stdCols ? JSON.parse(stdCols) : null,
                 customFields: customFields ? JSON.parse(customFields) : null,
-                cachedApplications: Array.isArray(apps) && apps.length > 0 ? apps : null,
+                cachedApplications: Array.isArray(apps) ? apps : null,
                 cycles: Array.isArray(cycles) ? cycles : null,
+                statuses: Array.isArray(statuses) && statuses.length > 0 ? statuses : null,
                 activeCycle: activeCycleRaw || null,
                 userId: uid,
                 authToken: token,
@@ -1962,16 +2000,15 @@ async function loadSettings() {
 
           if (res?.result) {
             const r = res.result;
+            const storageBatch = {};
             if (r.settings) {
               const webTime = typeof r.settings.updatedAt === "number" ? r.settings.updatedAt : 0;
               const extTime = typeof stored.extensionSettings?.updatedAt === "number" ? stored.extensionSettings.updatedAt : 0;
 
               if (webTime > extTime || !stored.extensionSettings) {
-                // Web app has newer setting -> update extension
                 extensionSettings = { ...extensionSettings, ...r.settings };
-                chrome.storage.local.set({ extensionSettings });
+                storageBatch.extensionSettings = extensionSettings;
               } else if (extTime > webTime && stored.extensionSettings) {
-                // Extension has newer setting -> push to web app
                 syncExtensionSettingsToOpenTabs(stored.extensionSettings);
               }
             } else if (stored.extensionSettings) {
@@ -1979,32 +2016,40 @@ async function loadSettings() {
             }
             if (r.standardColumns) {
               tableStandardColumns = r.standardColumns;
-              chrome.storage.local.set({ standardColumns: tableStandardColumns });
+              storageBatch.standardColumns = tableStandardColumns;
             }
             if (r.customFields) {
               tableCustomFields = r.customFields;
-              chrome.storage.local.set({ customFields: tableCustomFields });
+              storageBatch.customFields = tableCustomFields;
             }
             if (r.userId) {
               currentUserId = r.userId;
-              chrome.storage.local.set({ userId: currentUserId });
+              storageBatch.userId = currentUserId;
             }
             if (r.authToken) {
               currentAuthToken = r.authToken;
-              chrome.storage.local.set({ authToken: currentAuthToken });
+              storageBatch.authToken = currentAuthToken;
             }
-            if (r.cachedApplications && r.cachedApplications.length > 0) {
+            if (Array.isArray(r.cachedApplications)) {
               cachedApplications = r.cachedApplications;
-              chrome.storage.local.set({ cachedApplications });
+              storageBatch.cachedApplications = cachedApplications;
             }
             if (Array.isArray(r.cycles)) {
               availableCycles = r.cycles;
-              chrome.storage.local.set({ cycles: availableCycles });
+              storageBatch.cycles = availableCycles;
+            }
+            if (Array.isArray(r.statuses)) {
+              renderStatusSelect(r.statuses);
+              storageBatch.statuses = r.statuses;
             }
             if (typeof r.activeCycle === "string") {
               activeCycle = r.activeCycle;
-              chrome.storage.local.set({ activeCycle });
+              storageBatch.activeCycle = activeCycle;
             }
+            if (Object.keys(storageBatch).length > 0) {
+              chrome.storage.local.set(storageBatch);
+            }
+            break;
           }
         } catch (e) {}
       }
@@ -2151,7 +2196,7 @@ async function captureActiveTab(settingsReady = null) {
       }
     }
 
-    // Fill non-AI fields immediately
+    // Fill ALL local DOM scraper fields immediately for instant popup responsiveness
     if (salaryInput) salaryInput.value = isSalaryActive && data.salary ? data.salary.trim() : "";
     if (urlInput) urlInput.value = isUrlActive ? (data.url || tab.url || "") : "";
     if (extensionSettings.extractRequirements && Array.isArray(data.keyRequirements)) {
@@ -2160,32 +2205,54 @@ async function captureActiveTab(settingsReady = null) {
       renderRequirements([]);
     }
 
-    const ai = await aiPromise;
-
-    let companyVal = (ai?.company || scraperCompanyVal || "").trim();
-    if (companyVal) {
-      companyVal = stripCompanyEntityCodes(companyVal);
-      companyVal = findBestMatchingCompany(companyVal, cachedApplications);
+    let initialCompany = scraperCompanyVal;
+    if (initialCompany) {
+      initialCompany = stripCompanyEntityCodes(initialCompany);
+      initialCompany = findBestMatchingCompany(initialCompany, cachedApplications);
     }
+    const initialRole = (data.role || "").trim();
+    const initialLocation = (data.location || "").trim();
 
-    const roleVal = (ai?.role || data.role || "").trim();
-    const locationVal = (ai?.location || data.location || "").trim();
-
-    if (companyInput && companyInput.dataset.userEdited !== "true" && companyVal) {
-      companyInput.value = companyVal;
+    if (companyInput && companyInput.dataset.userEdited !== "true" && initialCompany) {
+      companyInput.value = initialCompany;
     }
-    if (roleInput && roleInput.dataset.userEdited !== "true" && roleVal) {
-      roleInput.value = roleVal;
+    if (roleInput && roleInput.dataset.userEdited !== "true" && initialRole) {
+      roleInput.value = initialRole;
     }
     if (locationInput && locationInput.dataset.userEdited !== "true") {
-      locationInput.value = isLocationActive && locationVal ? locationVal : "";
+      locationInput.value = isLocationActive && initialLocation ? initialLocation : "";
     }
-    currentJobId = ai?.jobId || data.jobId || extractJobIdFromUrl(tab.url) || "";
-
+    currentJobId = data.jobId || extractJobIdFromUrl(tab.url) || "";
     checkDuplicate();
 
     statusMsg.className = "status-msg";
     statusMsg.style.display = "none";
+
+    // Refine asynchronously with AI when ready (never overwriting user edits)
+    const ai = await aiPromise;
+    if (ai) {
+      let companyVal = (ai.company || "").trim();
+      if (companyVal) {
+        companyVal = stripCompanyEntityCodes(companyVal);
+        companyVal = findBestMatchingCompany(companyVal, cachedApplications);
+      }
+      const roleVal = (ai.role || "").trim();
+      const locationVal = (ai.location || "").trim();
+
+      if (companyInput && companyInput.dataset.userEdited !== "true" && companyVal) {
+        companyInput.value = companyVal;
+      }
+      if (roleInput && roleInput.dataset.userEdited !== "true" && roleVal) {
+        roleInput.value = roleVal;
+      }
+      if (locationInput && locationInput.dataset.userEdited !== "true" && isLocationActive && locationVal) {
+        locationInput.value = locationVal;
+      }
+      if (ai.jobId) {
+        currentJobId = ai.jobId;
+      }
+      checkDuplicate();
+    }
   } catch (err) {
     console.error("Capture error:", err);
     statusMsg.className = "status-msg error";
@@ -2300,28 +2367,26 @@ async function submitApplication() {
       try {
         const tabs = await chrome.tabs.query({});
         for (const t of tabs) {
-          if (!t.id || !t.url) continue;
-          if (/localhost|127\.0\.0\.1|jobtrace|job-trace|vercel\.app/i.test(t.url)) {
-            const [res] = await chrome.scripting.executeScript({
-              target: { tabId: t.id },
-              func: () => {
-                for (let i = 0; i < localStorage.length; i++) {
-                  const k = localStorage.key(i);
-                  if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
-                    try {
-                      return JSON.parse(localStorage.getItem(k) || "{}")?.access_token || null;
-                    } catch { return null; }
-                  }
+          if (!isJobTraceTab(t)) continue;
+          const [res] = await chrome.scripting.executeScript({
+            target: { tabId: t.id },
+            func: () => {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
+                  try {
+                    return JSON.parse(localStorage.getItem(k) || "{}")?.access_token || null;
+                  } catch { return null; }
                 }
-                return null;
               }
-            });
-            if (res?.result && res.result !== bearer) {
-              bearer = res.result;
-              chrome.storage.local.set({ authToken: bearer });
-              response = await postApp(bearer);
-              break;
+              return null;
             }
+          });
+          if (res?.result && res.result !== bearer) {
+            bearer = res.result;
+            chrome.storage.local.set({ authToken: bearer });
+            response = await postApp(bearer);
+            break;
           }
         }
       } catch {}
@@ -2374,36 +2439,26 @@ async function notifyOpenJobTraceTabs(newJob) {
     if (typeof chrome === "undefined" || !chrome.tabs) return;
     const tabs = await chrome.tabs.query({});
     for (const t of tabs) {
-      if (!t.id || !t.url) continue;
-      const lower = t.url.toLowerCase();
-      if (
-        lower.includes("localhost") ||
-        lower.includes("127.0.0.1") ||
-        lower.includes("jobtrace") ||
-        lower.includes("job-trace") ||
-        lower.includes("vercel.app")
-      ) {
-        // Message content script
-        try {
-          chrome.tabs.sendMessage(t.id, {
-            type: "JOBTRACE_APPLICATION_ADDED",
-            payload: newJob
-          }).catch(() => {});
-        } catch (e) {}
-
-        // Direct script execution fallback
-        try {
-          chrome.scripting.executeScript({
-            target: { tabId: t.id },
-            func: (job) => {
-              try {
-                window.dispatchEvent(new CustomEvent("jobtrace_application_added", { detail: job }));
-              } catch (e) {}
-            },
-            args: [newJob]
-          }).catch(() => {});
-        } catch (e) {}
-      }
+      if (!isJobTraceTab(t)) continue;
+      // Message content script first; only fall back to direct executeScript if content script isn't loaded
+      chrome.tabs
+        .sendMessage(t.id, {
+          type: "JOBTRACE_APPLICATION_ADDED",
+          payload: newJob
+        })
+        .catch(() => {
+          chrome.scripting
+            .executeScript({
+              target: { tabId: t.id },
+              func: (job) => {
+                try {
+                  window.dispatchEvent(new CustomEvent("jobtrace_application_added", { detail: job }));
+                } catch (e) {}
+              },
+              args: [newJob]
+            })
+            .catch(() => {});
+        });
     }
   } catch (e) {}
 }
@@ -2453,11 +2508,22 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   document.getElementById("url")?.addEventListener("input", () => {
     const urlVal = document.getElementById("url")?.value || "";
-    if (urlVal) {
-      const extracted = extractJobIdFromUrl(urlVal);
-      if (extracted) currentJobId = extracted;
-    }
+    const extracted = urlVal ? extractJobIdFromUrl(urlVal) : "";
+    currentJobId = extracted || "";
     checkDuplicate();
+  });
+
+  // Attach submit and re-scan handlers BEFORE async capture so early submits never trigger native reload
+  document.getElementById("reCaptureBtn").addEventListener("click", () => {
+    ["company", "role", "location"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) delete el.dataset.userEdited;
+    });
+    captureActiveTab();
+  });
+  document.getElementById("jobForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await submitApplication();
   });
 
   // Start settings sync and active tab scrape+AI in parallel for fastest popup load
@@ -2466,10 +2532,4 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderSettingsCheckboxes();
   });
   await captureActiveTab(settingsPromise);
-
-  document.getElementById("reCaptureBtn").addEventListener("click", () => captureActiveTab());
-  document.getElementById("jobForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    await submitApplication();
-  });
 });

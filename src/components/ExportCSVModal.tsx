@@ -38,7 +38,8 @@ export default function ExportCSVModal({
 
   // Row quantity / slice state ("all" | "last" N | "first" N)
   const [sliceMode, setSliceMode] = useState<RowSliceMode>("all");
-  const [rowCount, setRowCount] = useState<number>(Math.min(25, allJobs.length || 25));
+  const [rowCountInput, setRowCountInput] = useState<string>(String(Math.min(25, allJobs.length || 25)));
+  const rowCount = Math.max(0, parseInt(rowCountInput, 10) || 0);
 
   // Reset when modal opens
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function ExportCSVModal({
       setStartDate("");
       setEndDate("");
       setSliceMode("all");
-      setRowCount(Math.min(25, allJobs.length || 25));
+      setRowCountInput(String(Math.min(25, allJobs.length || 25)));
     }
   }, [isOpen, hasFilter, allJobs.length]);
 
@@ -83,7 +84,7 @@ export default function ExportCSVModal({
       return baseJobs;
     }
     return baseJobs.filter((job) => {
-      const applied = job.appliedDate;
+      const applied = (job.appliedDate || "").split("T")[0];
       if (!applied) return false;
       if (startDate && applied < startDate) return false;
       if (endDate && applied > endDate) return false;
@@ -91,18 +92,19 @@ export default function ExportCSVModal({
     });
   }, [baseJobs, dateMode, startDate, endDate]);
 
-  // 3. Row slicing (all, last N, first N)
+  // 3. Row slicing (all, latest N, oldest N — sorted chronologically so "Latest" is always newest regardless of table sort)
   const finalExportJobs = useMemo(() => {
     if (sliceMode === "all" || rowCount <= 0) {
       return dateFilteredJobs;
     }
+    const chronological = [...dateFilteredJobs].sort((a, b) =>
+      (a.appliedDate || "").localeCompare(b.appliedDate || "")
+    );
     if (sliceMode === "last") {
-      // Latest N (from end of list)
-      return dateFilteredJobs.slice(-rowCount);
+      return chronological.slice(-rowCount);
     }
     if (sliceMode === "first") {
-      // First N (from start of list)
-      return dateFilteredJobs.slice(0, rowCount);
+      return chronological.slice(0, rowCount);
     }
     return dateFilteredJobs;
   }, [dateFilteredJobs, sliceMode, rowCount]);
@@ -399,18 +401,15 @@ export default function ExportCSVModal({
                     type="number"
                     min={1}
                     max={dateFilteredJobs.length}
-                    value={rowCount}
-                    onChange={(e) =>
-                      setRowCount(
-                        Math.max(
-                          1,
-                          Math.min(
-                            dateFilteredJobs.length || 1,
-                            Number(e.target.value) || 1
-                          )
-                        )
-                      )
-                    }
+                    value={rowCountInput}
+                    onChange={(e) => setRowCountInput(e.target.value)}
+                    onBlur={() => {
+                      const n = Math.max(
+                        1,
+                        Math.min(dateFilteredJobs.length || 1, parseInt(rowCountInput, 10) || 1)
+                      );
+                      setRowCountInput(String(n));
+                    }}
                     className="w-20 bg-[#161b22] border border-[#30363d] text-[#f0f6fc] text-xs rounded px-2.5 py-1 text-center font-mono outline-none focus:border-[#58a6ff]"
                   />
                   <span className="text-xs text-[#8b949e]">

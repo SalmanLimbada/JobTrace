@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import ClearableInput from "@/components/ClearableInput";
-import ConfirmModal from "@/components/ConfirmModal";
+import AuthModal from "@/components/AuthModal";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
 import {
@@ -61,6 +61,7 @@ export default function SettingsPage() {
   } = useSettings();
 
   const [activeSection, setActiveSection] = useState<SettingsSection>("extension");
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
   // Drag and drop state for pipeline statuses
   const [draggedStatus, setDraggedStatus] = useState<string | null>(null);
@@ -103,10 +104,21 @@ export default function SettingsPage() {
     if (!user) return count;
 
     try {
+      const { count: dbCount, error } = await supabase
+        .from("applications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .filter("custom_fields->>cycle", "eq", cycleName);
+      if (!error && typeof dbCount === "number") {
+        return dbCount;
+      }
+    } catch {}
+
+    try {
       const cached = localStorage.getItem("jobtrace_cached_applications");
       if (cached) {
         const parsed = JSON.parse(cached);
-        return parsed.filter((j: any) => j.cycle === cycleName || j.customFields?.cycle === cycleName).length;
+        return parsed.filter((j: { cycle?: string; customFields?: { cycle?: string } }) => j.cycle === cycleName || j.customFields?.cycle === cycleName).length;
       }
     } catch {}
 
@@ -513,12 +525,13 @@ export default function SettingsPage() {
                 <span className="text-[11px] text-[#8b949e]">
                   Local only
                 </span>
-                <Link
-                  href="/login"
-                  className="text-[11px] text-[#58a6ff] hover:underline ml-1"
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="text-[11px] text-[#58a6ff] hover:underline ml-1 cursor-pointer"
                 >
                   Sign in to sync
-                </Link>
+                </button>
               </div>
             )}
           </div>
@@ -1517,6 +1530,7 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
     </div>
   );
 }

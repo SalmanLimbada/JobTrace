@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, FormEvent, KeyboardEvent } from "react";
+import { useEffect, useState, useMemo, FormEvent, KeyboardEvent } from "react";
 import type { ApplicationStatus, JobApplication } from "@/types/job";
 import { useSettings } from "@/context/SettingsContext";
 import DatePicker from "@/components/DatePicker";
@@ -62,11 +62,24 @@ export default function EditJobModal({
     setCustomValues(custom);
   }, [job, isOpen]);
 
-  const effectiveJobId = job ? getEffectiveJobId(job) : null;
-  const duplicateJob = job && existingJobs ? findDuplicateJob(job, existingJobs, job.id) : null;
+  const duplicateJob = useMemo(() => {
+    if (!job || !isOpen || !existingJobs || existingJobs.length === 0) return null;
+    return findDuplicateJob(
+      {
+        company,
+        role,
+        url: url.trim() || "#",
+        appliedDate,
+        jobId: customValues["jobId"]?.trim() || undefined,
+        customFields: customValues,
+      },
+      existingJobs,
+      job.id
+    );
+  }, [job, isOpen, existingJobs, company, role, url, appliedDate, customValues]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isDeleteConfirmOpen) return;
 
     function handleKeyDown(e: globalThis.KeyboardEvent) {
       if (e.key === "Escape") {
@@ -75,7 +88,7 @@ export default function EditJobModal({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, isDeleteConfirmOpen, onClose]);
 
   if (!isOpen || !job) return null;
 
@@ -91,7 +104,7 @@ export default function EditJobModal({
       url: url.trim() || "#",
       cycle: cycle.trim() || undefined,
       notes: notes.trim(),
-      jobId: customValues["jobId"]?.trim() || effectiveJobId || undefined,
+      jobId: customValues["jobId"]?.trim() || undefined,
       salary: customValues["salary"]?.trim() || undefined,
       location: customValues["location"]?.trim() || undefined,
       deadlineDate: customValues["deadlineDate"]?.trim() || undefined,
@@ -311,7 +324,7 @@ export default function EditJobModal({
               />
               {url.trim() && (
                 <a
-                  href={url.startsWith("http") ? url : `https://${url}`}
+                  href={/^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-3 py-2 bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#58a6ff] text-xs rounded-lg transition-colors flex items-center gap-1 shrink-0"

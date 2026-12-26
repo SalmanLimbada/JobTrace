@@ -19,7 +19,16 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setMode("signin");
+      setEmail("");
+      setPassword("");
+      setShowPassword(false);
+      setErrorMsg("");
+      setSuccessMsg("");
+      setIsSubmitting(false);
+      return;
+    }
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }

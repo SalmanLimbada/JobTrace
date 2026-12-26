@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, FormEvent } from "react";
+import { useState, useEffect, useRef, FormEvent } from "react";
 import { useAuth } from "@/context/AuthContext";
 import ClearableInput from "@/components/ClearableInput";
 
@@ -19,6 +19,13 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const [message, setMessage] = useState("");
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -60,11 +67,11 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     }
 
     // 2. Also copy to clipboard so message is never lost if mailto fails
-    try {
-      navigator.clipboard.writeText(body);
-      setCopied(true);
-    } catch {
-      // ignore
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(body)
+        .then(() => setCopied(true))
+        .catch(() => {});
     }
 
     setIsSubmitted(true);
@@ -76,7 +83,8 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
         `To: ${SUPPORT_EMAIL}\nSubject: [JobTrace ${topic}]\n\n${message.trim()}`
       );
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
     } catch {}
   };
 

@@ -32,10 +32,13 @@ export default function ScrollNav() {
     handleScroll();
     window.addEventListener("resize", handleScroll, { passive: true });
     window.addEventListener("scroll", handleScroll, { passive: true });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleScroll) : null;
+    ro?.observe(document.body);
 
     return () => {
       window.removeEventListener("resize", handleScroll);
       window.removeEventListener("scroll", handleScroll);
+      ro?.disconnect();
     };
   }, []);
 

@@ -7,7 +7,7 @@ import TimeframeFilterBar from "@/components/TimeframeFilter";
 import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
 import { supabase } from "@/lib/supabase";
-import { sortCyclesDesc } from "@/lib/jobId";
+import { getLocalDateString, sortCyclesDesc } from "@/lib/jobId";
 import { isJobInTimeframe, type TimeframeFilter } from "@/lib/timeframe";
 import type { JobApplication, StatusHistoryEntry } from "@/types/job";
 
@@ -46,7 +46,7 @@ function getBucketKey(dateStr: string, tf: TimeframeFilter): string {
   const diff = d.getDate() - day + (day === 0 ? -6 : 1);
   const monday = new Date(d);
   monday.setDate(diff);
-  return monday.toISOString().slice(0, 10);
+  return getLocalDateString(monday);
 }
 
 function formatBucketLabel(key: string, tf: TimeframeFilter): string {
@@ -181,15 +181,17 @@ export default function AnalyticsPage() {
   }, [jobs, registerCycles]);
 
   const cycleCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: jobs.length };
+    const counts: Record<string, number> = { All: jobs.length, __untagged__: 0 };
     for (const j of jobs) {
-      if (j.cycle) counts[j.cycle] = (counts[j.cycle] || 0) + 1;
+      if (j.cycle && j.cycle.trim() !== "") counts[j.cycle] = (counts[j.cycle] || 0) + 1;
+      else counts.__untagged__++;
     }
     return counts;
   }, [jobs]);
 
   const cycleJobs = useMemo(() => {
     if (!selectedCycle || selectedCycle === "All") return jobs;
+    if (selectedCycle === "__untagged__") return jobs.filter((j) => !j.cycle || j.cycle.trim() === "");
     return jobs.filter((j) => j.cycle === selectedCycle);
   }, [jobs, selectedCycle]);
 
@@ -302,7 +304,12 @@ export default function AnalyticsPage() {
     return { list, max };
   }, [filteredJobs]);
 
-  const cycleLabel = selectedCycle === "All" || !selectedCycle ? "All Cycles" : selectedCycle;
+  const cycleLabel =
+    selectedCycle === "All" || !selectedCycle
+      ? "All Cycles"
+      : selectedCycle === "__untagged__"
+      ? "Untagged"
+      : selectedCycle;
   const timeframeLabel = getTimeframeLabel(timeframe);
 
   return (
@@ -368,6 +375,23 @@ export default function AnalyticsPage() {
                       <span className="font-mono text-[10px] ml-2">{cycleCounts[c] || 0}</span>
                     </button>
                   ))}
+                  {cycleCounts.__untagged__ > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCycle("__untagged__");
+                        setIsCycleOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left cursor-pointer ${
+                        selectedCycle === "__untagged__"
+                          ? "bg-[#21262d] text-[#f0f6fc] font-semibold"
+                          : "text-[#8b949e] hover:bg-[#21262d]/50 hover:text-[#c9d1d9]"
+                      }`}
+                    >
+                      <span className="truncate italic">Untagged</span>
+                      <span className="font-mono text-[10px] ml-2">{cycleCounts.__untagged__}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

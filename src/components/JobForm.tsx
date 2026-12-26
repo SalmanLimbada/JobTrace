@@ -57,6 +57,7 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
           target.tagName === "SELECT" ||
           target.isContentEditable);
       if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
       if (e.key.toLowerCase() === (shortcuts.addJob || "n").toLowerCase()) {
         e.preventDefault();
         setIsExpanded(true);
@@ -65,8 +66,20 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
         }, 20);
       }
     }
+    function handleOpenAddForm() {
+      setIsExpanded(true);
+      setTimeout(() => {
+        const input = document.getElementById("new-job-company-input");
+        input?.focus();
+        input?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 20);
+    }
     window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    window.addEventListener("jobtrace_open_add_form", handleOpenAddForm);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("jobtrace_open_add_form", handleOpenAddForm);
+    };
   }, [shortcuts.addJob]);
 
   function handleFieldValueChange(id: string, val: string) {
@@ -114,7 +127,7 @@ export default function JobForm({ onAddJob, existingJobs, onOpenJob }: JobFormPr
       appliedDate: standardColumns.appliedDate ? (appliedDate || today) : today,
       url: url.trim() || "#",
       notes: notes.trim(),
-      cycle: activeCycle && activeCycle !== "All" ? activeCycle : undefined,
+      cycle: activeCycle && activeCycle !== "All" && activeCycle !== "__untagged__" ? activeCycle : undefined,
       jobId: targetJobId || undefined,
       salary: fieldValues["salary"]?.trim() || undefined,
       location: fieldValues["location"]?.trim() || undefined,

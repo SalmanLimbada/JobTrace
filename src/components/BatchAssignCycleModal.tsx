@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { JobApplication } from "@/types/job";
 import DatePicker from "@/components/DatePicker";
 
@@ -37,6 +37,27 @@ export default function BatchAssignCycleModal({
   const [endDate, setEndDate] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    if (activeCycle && activeCycle !== "All" && activeCycle !== "__untagged__" && cycles.includes(activeCycle)) {
+      setSelectedCycleOption(activeCycle);
+    } else if (cycles.length > 0) {
+      setSelectedCycleOption(cycles[0]);
+    } else {
+      setSelectedCycleOption("__new__");
+    }
+    setNewCycleName("");
+  }, [isOpen, activeCycle, cycles]);
+
+  useEffect(() => {
+    if (!isOpen || isSubmitting) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
+
   const isCreatingNew = selectedCycleOption === "__new__";
   const isClearingCycle = selectedCycleOption === "__clear__";
 
@@ -59,9 +80,10 @@ export default function BatchAssignCycleModal({
     if (mode === "date_range") {
       if (!startDate && !endDate) return [];
       return jobs.filter((j) => {
-        if (!j.appliedDate) return false;
-        if (startDate && j.appliedDate < startDate) return false;
-        if (endDate && j.appliedDate > endDate) return false;
+        const applied = (j.appliedDate || "").split("T")[0];
+        if (!applied) return false;
+        if (startDate && applied < startDate) return false;
+        if (endDate && applied > endDate) return false;
         return true;
       });
     }

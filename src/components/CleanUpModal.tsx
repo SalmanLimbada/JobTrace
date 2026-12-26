@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { JobApplication } from "@/types/job";
 import ConfirmModal from "@/components/ConfirmModal";
 import { getStatusOptionClass } from "@/components/JobTable";
@@ -9,6 +9,7 @@ interface CleanUpModalProps {
   isOpen: boolean;
   onClose: () => void;
   jobs: JobApplication[];
+  totalAllJobsCount?: number;
   onDeleteJobs?: (ids: string[], isAll?: boolean) => Promise<void> | void;
   onDeleteJob: (id: string) => Promise<void> | void;
   statuses: string[];
@@ -18,6 +19,7 @@ export default function CleanUpModal({
   isOpen,
   onClose,
   jobs,
+  totalAllJobsCount,
   onDeleteJobs,
   onDeleteJob,
   statuses,
@@ -60,9 +62,14 @@ export default function CleanUpModal({
     }
 
     if (cleanupType === "age") {
+      if (selectedDays <= 0) return [];
       return jobs.filter((j) => {
         if (!j.appliedDate) return true; // Undated treated as older
-        const d = new Date(j.appliedDate.split("T")[0]).getTime();
+        const parts = j.appliedDate.split("T")[0].split("-").map(Number);
+        const d =
+          parts.length === 3 && parts.every((n) => !Number.isNaN(n))
+            ? new Date(parts[0], parts[1] - 1, parts[2]).getTime()
+            : new Date(j.appliedDate).getTime();
         if (isNaN(d)) return false;
         const diffDays = (now - d) / (1000 * 60 * 60 * 24);
         return diffDays >= selectedDays;
@@ -70,6 +77,7 @@ export default function CleanUpModal({
     }
 
     if (cleanupType === "oldest") {
+      if (selectedCount <= 0) return [];
       // Sort ascending by appliedDate so oldest come first
       const sorted = [...jobs].sort((a, b) => {
         const dateA = a.appliedDate || "";
@@ -82,14 +90,26 @@ export default function CleanUpModal({
     return [];
   }, [jobs, cleanupType, selectedStatus, selectedDays, selectedCount]);
 
+  useEffect(() => {
+    if (!isOpen || isConfirmOpen || isDeleting) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, isConfirmOpen, isDeleting, onClose]);
+
   if (!isOpen) return null;
 
   async function executeDelete() {
     setIsDeleting(true);
     try {
       const idsToDelete = matchingJobs.map((j) => j.id);
+      const isTrulyAll =
+        cleanupType === "all" &&
+        (totalAllJobsCount === undefined || idsToDelete.length >= totalAllJobsCount);
       if (onDeleteJobs) {
-        await onDeleteJobs(idsToDelete, cleanupType === "all");
+        await onDeleteJobs(idsToDelete, isTrulyAll);
       } else {
         for (const id of idsToDelete) {
           await onDeleteJob(id);
@@ -106,9 +126,11 @@ export default function CleanUpModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !isDeleting) onClose();
       }}
     >
       <div className="w-full max-w-md rounded-xl border border-[#30363d] bg-[#161b22] shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
@@ -299,11 +321,9 @@ export default function CleanUpModal({
                     onChange={(e) => {
                       const val = e.target.value;
                       setCustomDaysInput(val);
+                      setIsCustomDays(true);
                       const num = parseInt(val, 10);
-                      if (!isNaN(num) && num > 0) {
-                        setSelectedDays(num);
-                        setIsCustomDays(true);
-                      }
+                      setSelectedDays(!isNaN(num) && num > 0 ? num : 0);
                     }}
                     onFocus={() => {
                       if (!isCustomDays) {
@@ -358,11 +378,9 @@ export default function CleanUpModal({
                     onChange={(e) => {
                       const val = e.target.value;
                       setCustomCountInput(val);
+                      setIsCustomCount(true);
                       const num = parseInt(val, 10);
-                      if (!isNaN(num) && num > 0) {
-                        setSelectedCount(num);
-                        setIsCustomCount(true);
-                      }
+                      setSelectedCount(!isNaN(num) && num > 0 ? num : 0);
                     }}
                     onFocus={() => {
                       if (!isCustomCount) {
@@ -397,8 +415,9 @@ export default function CleanUpModal({
         <div className="flex items-center justify-end gap-2.5 px-5 py-3 border-t border-[#30363d] bg-[#161b22]">
           <button
             type="button"
+            disabled={isDeleting}
             onClick={onClose}
-            className="text-xs text-[#8b949e] hover:text-[#f0f6fc] px-3 py-1.5 rounded-md hover:bg-[#21262d] transition-colors cursor-pointer"
+            className="text-xs text-[#8b949e] hover:text-[#f0f6fc] px-3 py-1.5 rounded-md hover:bg-[#21262d] transition-colors cursor-pointer disabled:opacity-40"
           >
             Cancel
           </button>

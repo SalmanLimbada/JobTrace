@@ -270,6 +270,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, [user]);
 
+  useEffect(() => {
+    return () => {
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    };
+  }, []);
+
   const scheduleCloudSync = useCallback((customSnapshot?: Partial<CloudSettingsPayload>) => {
     try { localStorage.setItem(STORAGE_SETTINGS_UPDATED_AT_KEY, new Date().toISOString()); } catch {}
     if (!user) return;
@@ -640,8 +646,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   };
 
   const removeCustomField = (id: string) => {
-    saveFields(customFields.filter((f) => f.id !== id));
-    setColumnOrderState(columnOrder.filter((c) => c !== id));
+    const nextFields = customFields.filter((f) => f.id !== id);
+    const nextOrder = columnOrder.filter((c) => c !== id);
+    setCustomFields(nextFields);
+    setColumnOrderState(nextOrder);
+    try {
+      localStorage.setItem(STORAGE_FIELDS_KEY, JSON.stringify(nextFields));
+      localStorage.setItem(STORAGE_COLUMN_ORDER_KEY, JSON.stringify(nextOrder));
+      window.dispatchEvent(new Event("jobtrace_settings_updated"));
+    } catch {}
+    scheduleCloudSync({ customFields: nextFields, columnOrder: nextOrder });
   };
 
   const toggleCustomField = (id: string) => {
@@ -927,14 +941,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       const customEvent = e as CustomEvent<Partial<ExtensionSettings>>;
       const detail = customEvent.detail;
       if (detail && typeof detail === "object") {
-        setExtensionSettings((prev) => {
-          const next = { ...prev, ...detail };
-          try {
-            localStorage.setItem(STORAGE_EXTENSION_SETTINGS_KEY, JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-        scheduleCloudSync({ extensionSettings: detail as ExtensionSettings });
+        const merged: ExtensionSettings = {
+          ...latestSettingsRef.current.extensionSettings,
+          ...detail,
+        };
+        setExtensionSettings(merged);
+        try {
+          localStorage.setItem(STORAGE_EXTENSION_SETTINGS_KEY, JSON.stringify(merged));
+        } catch {}
+        scheduleCloudSync({ extensionSettings: merged });
       }
     };
 
@@ -1074,7 +1089,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const exists = cycles.some((c) => c.toLowerCase() !== oldName.toLowerCase() && c.toLowerCase() === trimmed.toLowerCase());
     if (exists) return false;
 
-    const next = cycles.map((c) => (c === oldName ? trimmed : c));
+    const next = sortCyclesDesc(cycles.map((c) => (c === oldName ? trimmed : c)));
     setCyclesState(next);
 
     const nextActive = activeCycle === oldName ? trimmed : activeCycle;

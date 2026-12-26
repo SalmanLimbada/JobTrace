@@ -117,7 +117,11 @@ function formatShortDate(dateStr?: string): string {
 
 function getDaysSince(dateStr?: string): number | null {
   if (!dateStr) return null;
-  const ts = new Date(dateStr.split("T")[0]).getTime();
+  const parts = dateStr.split("T")[0].split("-").map(Number);
+  const ts =
+    parts.length === 3 && parts.every((n) => !Number.isNaN(n))
+      ? new Date(parts[0], parts[1] - 1, parts[2]).getTime()
+      : new Date(dateStr).getTime();
   if (Number.isNaN(ts)) return null;
   const diff = Math.floor((Date.now() - ts) / 86_400_000);
   return diff >= 0 ? diff : null;

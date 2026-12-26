@@ -127,12 +127,20 @@ function hasConflictingRoleTerm(role1, role2) {
   return false;
 }
 
+function getLocalDateString(d = new Date()) {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function findMatchingApplication(url, applications, tabTitle = "") {
   if (!url || !Array.isArray(applications) || applications.length === 0) return null;
   const targetNorm = normalizeUrl(url);
   const targetId = extractJobId(url);
   const cleanTitle = tabTitle ? tabTitle.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
-  const today = new Date().toISOString().split("T")[0];
+  const cleanTargetUrl = targetNorm.replace(/[^a-z0-9]/g, "");
+  const today = getLocalDateString();
 
   for (const app of applications) {
     // 1. Direct normalized URL match
@@ -141,16 +149,31 @@ function findMatchingApplication(url, applications, tabTitle = "") {
       if (appNorm && appNorm === targetNorm) return app;
     }
 
-    // 2. Job ID match from URL, slug, or custom field
+    // 2. Job ID match from explicit field, custom fields, or URL
     const appId = (
+      app.jobId ||
       app.custom_fields?.jobId ||
+      app.custom_fields?.job_id ||
+      app.custom_fields?.requisition_id ||
       app.customFields?.jobId ||
+      app.customFields?.job_id ||
+      app.customFields?.requisition_id ||
       extractJobId(app.url) ||
       ""
     ).trim().toUpperCase();
 
     if (targetId && appId && targetId === appId) {
-      return app;
+      if (/^\d+$/.test(targetId)) {
+        // Pure-digit IDs need company or role affinity to avoid cross-site collisions
+        const compClean = (app.company || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const roleClean = (app.role || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const hasAffinity =
+          (compClean.length >= 3 && (cleanTitle.includes(compClean) || cleanTargetUrl.includes(compClean))) ||
+          (roleClean.length >= 5 && cleanTitle.includes(roleClean));
+        if (hasAffinity) return app;
+      } else {
+        return app;
+      }
     }
 
     // 3. Fallback when URL was toggled OFF: Match by Tab Title containing Company & Role
@@ -176,8 +199,17 @@ function findMatchingApplication(url, applications, tabTitle = "") {
   return null;
 }
 
+let cachedAppsMemory = null;
+
+async function getCachedApplications() {
+  if (Array.isArray(cachedAppsMemory)) return cachedAppsMemory;
+  const { cachedApplications } = await chrome.storage.local.get(["cachedApplications"]);
+  cachedAppsMemory = Array.isArray(cachedApplications) ? cachedApplications : [];
+  return cachedAppsMemory;
+}
+
 async function checkTab(tabId, url, tabTitle = "") {
-  if (!tabId || typeof tabId !== "number" || !url || url.startsWith("chrome://") || url.startsWith("edge://") || url.startsWith("about:") || url.includes("jobtrace") || isCandidatePortalUrl(url)) {
+  if (!tabId || typeof tabId !== "number" || !url || url.startsWith("chrome://") || url.startsWith("chrome-extension://") || url.startsWith("edge://") || url.startsWith("about:") || url.includes("jobtrace") || isCandidatePortalUrl(url)) {
     try {
       chrome.action.setBadgeText({ tabId, text: "" });
       chrome.action.setTitle({ tabId, title: "JobTrace" });
@@ -186,7 +218,7 @@ async function checkTab(tabId, url, tabTitle = "") {
   }
 
   try {
-    const { cachedApplications } = await chrome.storage.local.get(["cachedApplications"]);
+    const cachedApplications = await getCachedApplications();
     const match = findMatchingApplication(url, cachedApplications, tabTitle);
 
     if (match) {
@@ -224,6 +256,9 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 // Update active tab badge when applications cache changes
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.cachedApplications) {
+    cachedAppsMemory = Array.isArray(changes.cachedApplications.newValue)
+      ? changes.cachedApplications.newValue
+      : [];
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (tabs[0]?.id && tabs[0]?.url) {
         checkTab(tabs[0].id, tabs[0].url, tabs[0].title || "").catch(() => {});

@@ -34,9 +34,7 @@
       "matches": [
         "*://localhost/*",
         "*://127.0.0.1/*",
-        "*://*.vercel.app/*",
-        "*://*/*jobtrace*",
-        "*://*/*job-trace*"
+        "https://job-trace-web.vercel.app/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"

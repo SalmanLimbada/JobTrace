@@ -456,8 +456,28 @@ export default function Home() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isCycleDropdownOpen]);
 
-  const jobList = Object.values(jobs);
+  const jobList = useMemo(() => Object.values(jobs), [jobs]);
   const totalMasterCount = jobList.length;
+
+  // Keep extension & Settings localStorage cache in sync after any local add/edit/delete
+  useEffect(() => {
+    if (!user || !hasLoadedRef.current) return;
+    try {
+      const compact = jobList.map((j) => ({
+        id: j.id,
+        company: j.company,
+        role: j.role,
+        status: j.status,
+        appliedDate: j.appliedDate,
+        url: j.url,
+        jobId: j.jobId,
+        cycle: j.cycle,
+        customFields: j.customFields,
+      }));
+      localStorage.setItem("jobtrace_cached_applications", JSON.stringify(compact));
+      window.dispatchEvent(new CustomEvent("jobtrace_settings_updated"));
+    } catch {}
+  }, [jobList, user]);
 
   // Filter jobs by active recruiting cycle (if one is selected and not "All")
   const cycleFilteredJobs = useMemo(() => {
@@ -716,27 +736,32 @@ export default function Home() {
       if (updated.appliedDate !== undefined) dbPayload.applied_date = updated.appliedDate;
       if (updated.url !== undefined) dbPayload.url = updated.url;
       if (updated.notes !== undefined) dbPayload.notes = updated.notes;
-      if (updated.salary !== undefined) dbPayload.salary = updated.salary;
-      if (updated.location !== undefined) dbPayload.location = updated.location;
-      if (updated.deadlineDate !== undefined) dbPayload.deadline_date = updated.deadlineDate;
+      if ("salary" in updated) dbPayload.salary = updated.salary || "";
+      if ("location" in updated) dbPayload.location = updated.location || "";
+      if ("deadlineDate" in updated) dbPayload.deadline_date = updated.deadlineDate || "";
 
       if (
-        updated.jobId !== undefined ||
-        updated.cycle !== undefined ||
-        updated.customFields !== undefined ||
-        updated.keyRequirements !== undefined ||
+        "jobId" in updated ||
+        "cycle" in updated ||
+        "customFields" in updated ||
+        "keyRequirements" in updated ||
         statusChanged
       ) {
         const mergedCustom: Record<string, unknown> = {
           ...(currentJob?.customFields || {}),
           ...(updated.customFields || {}),
         };
-        if (updated.jobId !== undefined) {
-          mergedCustom.jobId = updated.jobId;
+        if ("jobId" in updated) {
+          if (updated.jobId) mergedCustom.jobId = updated.jobId;
+          else delete mergedCustom.jobId;
         }
-        if (updated.cycle !== undefined) {
-          mergedCustom.cycle = updated.cycle;
+        if ("cycle" in updated) {
+          if (updated.cycle) mergedCustom.cycle = updated.cycle;
+          else delete mergedCustom.cycle;
         }
+        if ("salary" in updated && !updated.salary) delete mergedCustom.salary;
+        if ("location" in updated && !updated.location) delete mergedCustom.location;
+        if ("deadlineDate" in updated && !updated.deadlineDate) delete mergedCustom.deadlineDate;
         const requirementsToSave =
           updated.keyRequirements !== undefined ? updated.keyRequirements : currentJob?.keyRequirements;
         if (requirementsToSave) {
@@ -823,15 +848,11 @@ export default function Home() {
     setJobs((prev) => {
       const nextJobs = { ...prev };
       ids.forEach((id) => delete nextJobs[id]);
+      if (!user) saveGuestJobs(nextJobs);
       return nextJobs;
     });
 
-    if (!user) {
-      const nextJobs = { ...jobs };
-      ids.forEach((id) => delete nextJobs[id]);
-      saveGuestJobs(nextJobs);
-      return;
-    }
+    if (!user) return;
 
     try {
       const CHUNK_SIZE = 40;
@@ -883,16 +904,13 @@ export default function Home() {
     const jobArray = Object.values(newJobsMap);
     if (jobArray.length === 0) return;
 
-    setJobs((prev) => ({
-      ...prev,
-      ...newJobsMap,
-    }));
+    setJobs((prev) => {
+      const merged = { ...prev, ...newJobsMap };
+      if (!user) saveGuestJobs(merged);
+      return merged;
+    });
 
-    if (!user) {
-      const merged = { ...jobs, ...newJobsMap };
-      saveGuestJobs(merged);
-      return;
-    }
+    if (!user) return;
 
     try {
       const baseTime = Date.now();
@@ -957,29 +975,11 @@ export default function Home() {
           };
         }
       }
+      if (!user) saveGuestJobs(next);
       return next;
     });
 
-    if (!user) {
-      const nextJobs = { ...jobs };
-      for (const id of jobIds) {
-        if (nextJobs[id]) {
-          const updatedCustom = { ...(nextJobs[id].customFields || {}) };
-          if (targetCycle) {
-            updatedCustom.cycle = targetCycle;
-          } else {
-            delete updatedCustom.cycle;
-          }
-          nextJobs[id] = {
-            ...nextJobs[id],
-            cycle: targetCycle || undefined,
-            customFields: Object.keys(updatedCustom).length > 0 ? updatedCustom : undefined,
-          };
-        }
-      }
-      saveGuestJobs(nextJobs);
-      return;
-    }
+    if (!user) return;
 
     try {
       const CHUNK_SIZE = 25;

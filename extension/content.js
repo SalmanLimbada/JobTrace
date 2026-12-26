@@ -2,14 +2,23 @@
 // Automatically syncs tracked columns and settings from the web dashboard into Chrome extension storage
 
 (function () {
+  function isJobTracePage() {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "job-trace-web.vercel.app") return true;
+    return /jobtrace/i.test(document.title || "");
+  }
+
   function syncSettings() {
     try {
+      if (!isJobTracePage()) return;
+
       const ext = localStorage.getItem("jobtrace_extension_settings");
       const stdCols = localStorage.getItem("jobtrace_standard_columns");
       const customFields = localStorage.getItem("jobtrace_custom_fields_v2");
       const cachedAppsRaw = localStorage.getItem("jobtrace_cached_applications");
       const cyclesRaw = localStorage.getItem("jobtrace_cycles_v1");
       const activeCycleRaw = localStorage.getItem("jobtrace_active_cycle_v1");
+      const statusesRaw = localStorage.getItem("jobtrace_statuses_v1");
 
       let auth = null;
       for (let i = 0; i < localStorage.length; i++) {
@@ -32,7 +41,7 @@
       }
 
       const payload = {};
-      if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+      if (window.location.hostname === "job-trace-web.vercel.app") {
         payload.appOrigin = window.location.origin;
       }
       if (stdCols) {
@@ -47,13 +56,21 @@
           if (Array.isArray(parsedCycles)) payload.cycles = parsedCycles;
         } catch (e) {}
       }
+      if (statusesRaw) {
+        try {
+          const parsedStatuses = JSON.parse(statusesRaw);
+          if (Array.isArray(parsedStatuses) && parsedStatuses.length > 0) {
+            payload.statuses = parsedStatuses;
+          }
+        } catch (e) {}
+      }
       if (activeCycleRaw) {
         payload.activeCycle = activeCycleRaw;
       }
       if (cachedAppsRaw) {
         try {
           const parsedApps = JSON.parse(cachedAppsRaw);
-          if (Array.isArray(parsedApps) && parsedApps.length > 0) {
+          if (Array.isArray(parsedApps)) {
             payload.cachedApplications = parsedApps;
           }
         } catch (e) {}
@@ -62,6 +79,9 @@
       if (token) payload.authToken = token;
 
       if (typeof chrome !== "undefined" && chrome?.storage?.local) {
+        if (!uid && !token) {
+          chrome.storage.local.remove(["authToken", "userId"]);
+        }
         chrome.storage.local.get(["extensionSettings"], (stored) => {
           const extStored = stored?.extensionSettings;
           let webSettings = null;

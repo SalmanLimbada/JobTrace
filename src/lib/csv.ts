@@ -1,11 +1,14 @@
 import type { ApplicationStatus, CustomFieldDefinition, JobApplication } from "@/types/job";
-import { getLocalDateString } from "@/lib/jobId";
+import { getLocalDateString } from "./jobId";
 
 function escapeCSV(val: string): string {
-  if (val.includes(",") || val.includes('"') || val.includes("\n")) {
-    return `"${val.replace(/"/g, '""')}"`;
+  const str = String(val ?? "");
+  // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR)
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  if (safe.includes(",") || safe.includes('"') || safe.includes("\n") || safe.includes("\r")) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return val;
+  return safe;
 }
 
 export function parseCSVLine(line: string): string[] {
@@ -71,14 +74,14 @@ export function exportApplicationsToCSV(
     ];
   });
 
-  const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+  const csvContent = "\uFEFF" + [headers.map(escapeCSV).join(","), ...rows.map((r) => r.join(","))].join("\n");
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const link = document.createElement("a");
   const downloadUrl = URL.createObjectURL(blob);
   link.href = downloadUrl;
   link.download = `job-applications-${getLocalDateString()}.csv`;
   link.click();
-  URL.revokeObjectURL(downloadUrl);
+  setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
 }
 
 export function exportApplicationsToExcel(
@@ -176,7 +179,7 @@ export function exportApplicationsToExcel(
   link.href = downloadUrl;
   link.download = `job-applications-${getLocalDateString()}.xls`;
   link.click();
-  URL.revokeObjectURL(downloadUrl);
+  setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
 }
 
 function normalizeStatus(raw: string): ApplicationStatus {
@@ -191,7 +194,8 @@ function normalizeStatus(raw: string): ApplicationStatus {
 function normalizeDate(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return getLocalDateString();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const isoPrefix = trimmed.match(/^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/);
+  if (isoPrefix) return isoPrefix[1];
 
   const parsed = new Date(trimmed);
   if (!isNaN(parsed.getTime())) {
@@ -229,18 +233,18 @@ export function parseApplicationsFromRows(matrix: string[][]): CSVParseResult {
 
   let companyIdx = findIndex(["company", "companyname", "organization", "employer", "firm"]);
   let roleIdx = findIndex(["role", "position", "jobtitle", "title", "job"]);
-  let statusIdx = findIndex(["status", "stage", "state", "applicationstatus"]);
-  let dateIdx = findIndex(["dateapplied", "applieddate", "applicationdate", "date", "appliedon"]);
-  let urlIdx = findIndex(["postingurl", "joburl", "url", "link", "joblink", "listing", "applicationsource", "source", "portal"]);
-  let notesIdx = findIndex(["notes", "note", "comments", "comment", "description", "details"]);
-  let salaryIdx = findIndex(["salary", "compensation", "pay", "rate", "hourly", "annual"]);
-  let locationIdx = findIndex(["location", "city", "workplace", "remote", "mode"]);
-  let deadlineIdx = findIndex(["deadline", "deadlinedate", "due", "duedate", "nextround", "interviewdate"]);
-  let cycleIdx = findIndex(["cycle", "recruitingcycle", "season", "term"]);
+  const statusIdx = findIndex(["status", "stage", "state", "applicationstatus"]);
+  const dateIdx = findIndex(["dateapplied", "applieddate", "applicationdate", "date", "appliedon"]);
+  const urlIdx = findIndex(["postingurl", "joburl", "url", "link", "joblink", "listing", "applicationsource", "source", "portal"]);
+  const notesIdx = findIndex(["notes", "note", "comments", "comment", "description", "details"]);
+  const salaryIdx = findIndex(["salary", "compensation", "pay", "rate", "hourly", "annual"]);
+  const locationIdx = findIndex(["location", "city", "workplace", "remote", "mode"]);
+  const deadlineIdx = findIndex(["deadline", "deadlinedate", "due", "duedate", "nextround", "interviewdate"]);
+  const cycleIdx = findIndex(["cycle", "recruitingcycle", "season", "term"]);
 
   // If company or role wasn't matched by name, assign to the first unclaimed column
   if (companyIdx === -1) {
-    const claimed = new Set([roleIdx, statusIdx, dateIdx, urlIdx, notesIdx, salaryIdx, locationIdx, deadlineIdx].filter((i) => i !== -1));
+    const claimed = new Set([roleIdx, statusIdx, dateIdx, urlIdx, notesIdx, salaryIdx, locationIdx, deadlineIdx, cycleIdx].filter((i) => i !== -1));
     for (let i = 0; i < rawHeaders.length; i++) {
       if (!claimed.has(i)) {
         companyIdx = i;
@@ -251,7 +255,7 @@ export function parseApplicationsFromRows(matrix: string[][]): CSVParseResult {
   }
 
   if (roleIdx === -1) {
-    const claimed = new Set([companyIdx, statusIdx, dateIdx, urlIdx, notesIdx, salaryIdx, locationIdx, deadlineIdx].filter((i) => i !== -1));
+    const claimed = new Set([companyIdx, statusIdx, dateIdx, urlIdx, notesIdx, salaryIdx, locationIdx, deadlineIdx, cycleIdx].filter((i) => i !== -1));
     for (let i = 0; i < rawHeaders.length; i++) {
       if (!claimed.has(i)) {
         roleIdx = i;
@@ -370,15 +374,54 @@ export function parseApplicationsFromRows(matrix: string[][]): CSVParseResult {
   };
 }
 
+function parseDelimitedText(text: string, delimiter: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === delimiter && !inQuotes) {
+      row.push(cur.trim());
+      cur = "";
+    } else if ((char === "\n" || char === "\r") && !inQuotes) {
+      if (char === "\r" && text[i + 1] === "\n") i++;
+      row.push(cur.trim());
+      if (row.some((cell) => cell.length > 0)) {
+        rows.push(row);
+      }
+      row = [];
+      cur = "";
+    } else {
+      cur += char;
+    }
+  }
+  row.push(cur.trim());
+  if (row.some((cell) => cell.length > 0)) {
+    rows.push(row);
+  }
+  return rows;
+}
+
 export function parseApplicationsFromCSV(csvText: string): CSVParseResult {
-  const isTSV = csvText.includes("\t") && (!csvText.includes(",") || csvText.indexOf("\t") < csvText.indexOf(","));
-  const lines = csvText.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  if (lines.length < 2) {
+  const cleaned = csvText.replace(/^\uFEFF/, "");
+  const firstLineEnd = cleaned.search(/\r?\n/);
+  const headerLine = firstLineEnd === -1 ? cleaned : cleaned.slice(0, firstLineEnd);
+  const isTSV =
+    headerLine.includes("\t") &&
+    (!headerLine.includes(",") || headerLine.indexOf("\t") < headerLine.indexOf(","));
+  const matrix = parseDelimitedText(cleaned, isTSV ? "\t" : ",");
+  if (matrix.length < 2) {
     throw new Error("File is empty or missing data rows.");
   }
-  const matrix = lines.map((line) =>
-    isTSV ? line.split("\t").map((c) => c.trim()) : parseCSVLine(line)
-  );
   return parseApplicationsFromRows(matrix);
 }
 

@@ -27,6 +27,7 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -37,7 +38,11 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
         setIsProfileOpen(false);
       }
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
+      if (
+        mobileMenuRef.current &&
+        !mobileMenuRef.current.contains(event.target as Node) &&
+        !(mobileToggleRef.current && mobileToggleRef.current.contains(event.target as Node))
+      ) {
         setIsMobileMenuOpen(false);
       }
     }
@@ -308,6 +313,7 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
 
             {/* Mobile Hamburger Menu Toggle */}
             <button
+              ref={mobileToggleRef}
               type="button"
               onClick={() => setIsMobileMenuOpen((prev) => !prev)}
               aria-label="Toggle navigation menu"
