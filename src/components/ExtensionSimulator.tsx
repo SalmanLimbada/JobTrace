@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import ClearableInput from "@/components/ClearableInput";
 import { useAuth } from "@/context/AuthContext";
 import {
   extractJobIdFromUrl,
@@ -219,7 +220,7 @@ export default function ExtensionSimulator() {
 
       if (ok && json?.ok) {
         const extractedId = json.jobId || extractJobIdFromUrl(payload.url) || payload.fallback?.jobId || "";
-        const detectedSalary = payload.fallback?.salary || extractSalaryFromText(payload.text);
+        const detectedSalary = json.salary || payload.fallback?.salary || extractSalaryFromText(payload.text);
         const extractedRole = json.role || payload.fallback?.role || "";
         const isIntern = /\bintern\b|\bco-?op\b/i.test(extractedRole);
 
@@ -234,6 +235,18 @@ export default function ExtensionSimulator() {
         setRequirements(payload.fallback?.requirements || []);
         setLocalJobs(loadLocalJobsList());
         setExtractMeta({ label: `Extracted in ${elapsedMs}ms` });
+        return;
+      }
+
+      if (json?.reason === "fetch_blocked") {
+        const fallbackId = extractJobIdFromUrl(payload.url) || "";
+        setJobId(fallbackId);
+        setActiveUrl(payload.url || "#");
+        setExtractMeta({
+          label:
+            "This website blocks direct URL fetching — paste the job text below, or install the Chrome extension to capture it directly from your tab.",
+          isError: true,
+        });
         return;
       }
 
@@ -529,26 +542,38 @@ export default function ExtensionSimulator() {
               <div className="space-y-3 rounded-lg border border-[#30363d] bg-[#0d1117] p-3.5 text-xs">
                 <div className="space-y-1">
                   <label className="block text-[10px] font-medium text-[#8b949e] uppercase tracking-wide">
-                    Job Posting URL (optional)
+                    Job Posting URL
                   </label>
-                  <input
+                  <ClearableInput
                     type="url"
                     value={customUrl}
                     onChange={(e) => setCustomUrl(e.target.value)}
+                    onClear={() => setCustomUrl("")}
                     placeholder="https://boards.greenhouse.io/company/jobs/123456"
                     className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-1.5 text-xs text-[#f0f6fc] placeholder-[#8b949e] outline-none focus:border-[#58a6ff]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-[10px] font-medium text-[#8b949e] uppercase tracking-wide">
-                    Messy Job Posting Text / Description
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[10px] font-medium text-[#8b949e] uppercase tracking-wide">
+                      Job Posting Text (optional — if site blocks fetch)
+                    </label>
+                    {customText.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomText("")}
+                        className="text-[10px] text-[#8b949e] hover:text-[#f0f6fc] cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                   <textarea
-                    rows={6}
+                    rows={5}
                     value={customText}
                     onChange={(e) => setCustomText(e.target.value)}
-                    placeholder="Copy & paste text from any LinkedIn, Workday, Greenhouse, or Lever job page…"
+                    placeholder="Optional: paste job description text if a site (like LinkedIn) blocks direct URL fetching…"
                     className="w-full rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-2 text-xs text-[#f0f6fc] placeholder-[#8b949e] outline-none focus:border-[#58a6ff] resize-y"
                   />
                 </div>
@@ -563,7 +588,7 @@ export default function ExtensionSimulator() {
                 </button>
 
                 <p className="text-[11px] text-[#8b949e]">
-                  Uses the same extraction pipeline and URL Job ID parser as the Chrome extension.
+                  Fetches public job pages automatically. For login-gated sites (LinkedIn, Workday), paste the text or use the Chrome extension directly on the tab.
                 </p>
               </div>
             )}
