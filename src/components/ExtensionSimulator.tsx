@@ -398,7 +398,7 @@ export default function ExtensionSimulator() {
 
       <div className="border border-[#30363d] bg-[#161b22] rounded-xl overflow-hidden">
         {/* Simulated Chrome Browser Tab Strip */}
-        <div className="px-3 pt-2 bg-[#161b22] border-b border-[#30363d] flex items-end gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="px-3 pt-2 bg-[#161b22] border-b border-[#30363d] flex flex-wrap items-end gap-1.5">
           <div className="flex items-center gap-1.5 pb-2 mr-2 shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-[#30363d]" />
             <span className="w-2.5 h-2.5 rounded-full bg-[#30363d]" />
