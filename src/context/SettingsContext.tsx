@@ -6,6 +6,7 @@ import type { TimeframeFilter } from "@/lib/timeframe";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
 import { sortCyclesDesc } from "@/lib/jobId";
+import { getLocalJobsStorageKey } from "@/lib/demoData";
 
 export type AppTheme = "dark" | "light";
 
@@ -754,9 +755,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     } catch {}
     scheduleCloudSync({ statuses: next });
 
-    // Migrate existing applications in guest localStorage if present
+    // Migrate existing applications in guest/demo localStorage if present
     try {
-      const guestKey = "job_tracker_guest_jobs";
+      const guestKey = getLocalJobsStorageKey();
       const guestData = localStorage.getItem(guestKey);
       if (guestData) {
         const parsed = JSON.parse(guestData);
@@ -1106,9 +1107,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
     void syncToCloud({ cycles: next, activeCycle: nextActive });
 
-    // Migrate applications in guest localStorage
+    // Migrate applications in guest/demo localStorage
     try {
-      const guestKey = "job_tracker_guest_jobs";
+      const guestKey = getLocalJobsStorageKey();
       const guestData = localStorage.getItem(guestKey);
       if (guestData) {
         const parsed = JSON.parse(guestData);
@@ -1159,9 +1160,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
     void syncToCloud({ cycles: next, activeCycle: nextActive });
 
-    // Migrate applications in guest localStorage if reassigning
+    // Migrate applications in guest/demo localStorage if reassigning
     try {
-      const guestKey = "job_tracker_guest_jobs";
+      const guestKey = getLocalJobsStorageKey();
       const guestData = localStorage.getItem(guestKey);
       if (guestData) {
         const parsed = JSON.parse(guestData);

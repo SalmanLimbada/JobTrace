@@ -10,8 +10,16 @@ import { supabase } from "@/lib/supabase";
 import { getLocalDateString, sortCyclesDesc } from "@/lib/jobId";
 import { isJobInTimeframe, type TimeframeFilter } from "@/lib/timeframe";
 import type { JobApplication, StatusHistoryEntry } from "@/types/job";
-
-const GUEST_STORAGE_KEY = "job_tracker_guest_jobs";
+import {
+  GUEST_STORAGE_KEY,
+  enterDemoMode,
+  exitDemoMode,
+  getDemoCycles,
+  hasDemoQueryParam,
+  isDemoMode,
+  loadDemoJobs,
+  resetDemoMode,
+} from "@/lib/demoData";
 
 function getTimeframeLabel(tf: TimeframeFilter): string {
   switch (tf.preset) {
@@ -69,6 +77,7 @@ export default function AnalyticsPage() {
   const [didInitCycle, setDidInitCycle] = useState(false);
   const [timeframe, setTimeframe] = useState<TimeframeFilter>({ preset: "all" });
   const [jobs, setJobs] = useState<JobApplication[]>([]);
+  const [isDemo, setIsDemo] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isCycleOpen, setIsCycleOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -104,16 +113,36 @@ export default function AnalyticsPage() {
     }
 
     if (!userId) {
-      try {
-        const raw = localStorage.getItem(GUEST_STORAGE_KEY);
-        const parsed = raw ? (JSON.parse(raw) as Record<string, JobApplication>) : {};
-        setJobs(Object.values(parsed));
-      } catch {
-        setJobs([]);
+      if (hasDemoQueryParam()) {
+        const wasDemo = isDemoMode();
+        const seeded = enterDemoMode();
+        setIsDemo(true);
+        setJobs(Object.values(seeded));
+        if (!wasDemo) {
+          setSelectedCycle("All");
+          setDidInitCycle(true);
+        }
+      } else if (isDemoMode()) {
+        setIsDemo(true);
+        setJobs(Object.values(loadDemoJobs()));
+      } else {
+        setIsDemo(false);
+        try {
+          const raw = localStorage.getItem(GUEST_STORAGE_KEY);
+          const parsed = raw ? (JSON.parse(raw) as Record<string, JobApplication>) : {};
+          setJobs(Object.values(parsed));
+        } catch {
+          setJobs([]);
+        }
       }
       hasLoadedRef.current = true;
       setIsLoading(false);
       return;
+    }
+
+    if (isDemoMode() || hasDemoQueryParam()) {
+      exitDemoMode();
+      setIsDemo(false);
     }
 
     try {
@@ -176,9 +205,10 @@ export default function AnalyticsPage() {
   }, [cycles, jobs]);
 
   useEffect(() => {
+    if (isDemo) return;
     const found = jobs.map((j) => j.cycle).filter((c): c is string => Boolean(c));
     if (found.length > 0) registerCycles(found);
-  }, [jobs, registerCycles]);
+  }, [jobs, registerCycles, isDemo]);
 
   const cycleCounts = useMemo(() => {
     const counts: Record<string, number> = { All: jobs.length, __untagged__: 0 };
@@ -317,6 +347,53 @@ export default function AnalyticsPage() {
       <Navbar jobs={jobs} />
 
       <main className="p-3 sm:p-8 max-w-7xl mx-auto w-full flex-1 space-y-6">
+        {/* Demo Mode Banner */}
+        {!userId && !isAuthLoading && isDemo && (
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-4 rounded-lg border border-[#c98850]/45 bg-[#161b22] px-3.5 sm:px-4 py-2.5 text-xs text-[#8b949e]">
+            <p className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-[#c98850]/15 text-[#c98850] border border-[#c98850]/30">
+                Demo Mode
+              </span>
+              <span>
+                Viewing analytics for sample internship &amp; new grad applications.
+              </span>
+            </p>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const fresh = resetDemoMode();
+                  setJobs(Object.values(fresh));
+                  setSelectedCycle("All");
+                  setTimeframe({ preset: "all" });
+                }}
+                className="text-[#c9d1d9] hover:text-[#f0f6fc] hover:underline font-medium cursor-pointer"
+              >
+                Reset demo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const demoCycles = getDemoCycles();
+                  exitDemoMode();
+                  setIsDemo(false);
+                  if (demoCycles.includes(selectedCycle)) setSelectedCycle("All");
+                  try {
+                    const raw = localStorage.getItem(GUEST_STORAGE_KEY);
+                    const parsed = raw ? (JSON.parse(raw) as Record<string, JobApplication>) : {};
+                    setJobs(Object.values(parsed));
+                  } catch {
+                    setJobs([]);
+                  }
+                }}
+                className="text-[#8b949e] hover:text-[#c9d1d9] hover:underline font-medium cursor-pointer"
+              >
+                Exit demo
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Header Row */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap">

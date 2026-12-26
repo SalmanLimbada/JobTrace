@@ -7,6 +7,7 @@ import ClearableInput from "@/components/ClearableInput";
 import AuthModal from "@/components/AuthModal";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
+import { getLocalJobsStorageKey } from "@/lib/demoData";
 import {
   useSettings,
   STANDARD_COLUMN_NAMES,
@@ -92,7 +93,7 @@ export default function SettingsPage() {
   const getJobCountForCycle = async (cycleName: string): Promise<number> => {
     let count = 0;
     try {
-      const guestData = localStorage.getItem("job_tracker_guest_jobs");
+      const guestData = localStorage.getItem(getLocalJobsStorageKey());
       if (guestData) {
         const parsed = JSON.parse(guestData);
         for (const id in parsed) {
@@ -301,7 +302,7 @@ export default function SettingsPage() {
   const getJobCountForStatus = async (statusName: string): Promise<number> => {
     let count = 0;
     try {
-      const guestData = localStorage.getItem("job_tracker_guest_jobs");
+      const guestData = localStorage.getItem(getLocalJobsStorageKey());
       if (guestData) {
         const parsed = JSON.parse(guestData);
         for (const id in parsed) {
@@ -351,9 +352,9 @@ export default function SettingsPage() {
     setIsDeletingWithSafeguard(true);
     try {
       if (deleteStatusJobCount > 0 && reassignStatus) {
-        // 1. Migrate applications in guest localStorage
+        // 1. Migrate applications in guest/demo localStorage
         try {
-          const guestKey = "job_tracker_guest_jobs";
+          const guestKey = getLocalJobsStorageKey();
           const guestData = localStorage.getItem(guestKey);
           if (guestData) {
             const parsed = JSON.parse(guestData);

@@ -14,8 +14,19 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
 import { extractJobIdFromUrl, getLocalDateString, sortCyclesDesc } from "@/lib/jobId";
+import {
+  DEMO_JOBS_KEY,
+  GUEST_STORAGE_KEY,
+  enterDemoMode,
+  exitDemoMode,
+  getDemoCycles,
+  getLocalJobsStorageKey,
+  hasDemoQueryParam,
+  isDemoMode,
+  loadDemoJobs,
+  resetDemoMode,
+} from "@/lib/demoData";
 
-const GUEST_STORAGE_KEY = "job_tracker_guest_jobs";
 const VIEW_MODE_KEY = "jobtrace_view_mode";
 
 export default function Home() {
@@ -43,18 +54,19 @@ export default function Home() {
   const [jobs, setJobs] = useState<Record<string, JobApplication>>(() => {
     if (typeof window === "undefined") return {};
     try {
-      const guest = localStorage.getItem(GUEST_STORAGE_KEY);
-      if (guest) return JSON.parse(guest);
+      const stored = localStorage.getItem(getLocalJobsStorageKey());
+      if (stored) return JSON.parse(stored);
     } catch {}
     return {};
   });
+  const [isDemo, setIsDemo] = useState(false);
   const [editingJob, setEditingJob] = useState<JobApplication | null>(null);
   const [isLoading, setIsLoading] = useState(() => {
     if (typeof window === "undefined") return true;
     try {
       // If we already have stored jobs locally, don't show a blocking full-page spinner
-      const guest = localStorage.getItem(GUEST_STORAGE_KEY);
-      if (guest && Object.keys(JSON.parse(guest)).length > 0) return false;
+      const stored = localStorage.getItem(getLocalJobsStorageKey());
+      if (stored && Object.keys(JSON.parse(stored)).length > 0) return false;
     } catch {}
     return true;
   });
@@ -63,14 +75,45 @@ export default function Home() {
   const prevUserIdRef = useRef<string | undefined>(undefined);
   const lastFetchedRef = useRef(0);
 
-  // Helper to persist to localStorage in guest mode
+  // Helper to persist to localStorage in guest or demo mode
   const saveGuestJobs = (updated: Record<string, JobApplication>) => {
     try {
-      localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(getLocalJobsStorageKey(), JSON.stringify(updated));
     } catch (e) {
       console.error("Failed to save to localStorage:", e);
     }
   };
+
+  const handleEnterDemo = useCallback(() => {
+    const seeded = enterDemoMode();
+    setIsDemo(true);
+    setJobs(seeded);
+    setActiveCycle("All");
+    setTimeframe({ preset: "all" });
+  }, [setActiveCycle, setTimeframe]);
+
+  const handleResetDemo = useCallback(() => {
+    const fresh = resetDemoMode();
+    setIsDemo(true);
+    setJobs(fresh);
+    setActiveCycle("All");
+    setTimeframe({ preset: "all" });
+  }, [setActiveCycle, setTimeframe]);
+
+  const handleExitDemo = useCallback(() => {
+    const demoCycles = getDemoCycles();
+    exitDemoMode();
+    setIsDemo(false);
+    if (activeCycle && demoCycles.includes(activeCycle)) {
+      setActiveCycle("All");
+    }
+    try {
+      const local = localStorage.getItem(GUEST_STORAGE_KEY);
+      setJobs(local ? JSON.parse(local) : {});
+    } catch {
+      setJobs({});
+    }
+  }, [activeCycle, setActiveCycle]);
 
   const fetchApplications = useCallback(async () => {
     // Detect account switch: if user id changed, reset loaded flag
@@ -85,23 +128,43 @@ export default function Home() {
     }
 
     if (!user) {
-      // Guest Mode: load from localStorage
-      try {
-        const local = localStorage.getItem(GUEST_STORAGE_KEY);
-        if (local) {
-          setJobs(JSON.parse(local));
-        } else {
+      // Demo Mode (?demo=1 or previously enabled) vs regular Guest Mode
+      if (hasDemoQueryParam()) {
+        const wasDemo = isDemoMode();
+        const seeded = enterDemoMode();
+        setIsDemo(true);
+        setJobs(seeded);
+        if (!wasDemo) {
+          setActiveCycle("All");
+          setTimeframe({ preset: "all" });
+        }
+      } else if (isDemoMode()) {
+        setIsDemo(true);
+        setJobs(loadDemoJobs());
+      } else {
+        setIsDemo(false);
+        try {
+          const local = localStorage.getItem(GUEST_STORAGE_KEY);
+          if (local) {
+            setJobs(JSON.parse(local));
+          } else {
+            setJobs({});
+          }
+        } catch {
           setJobs({});
         }
-      } catch {
-        setJobs({});
       }
       hasLoadedRef.current = true;
+      lastFetchedRef.current = Date.now();
       setIsLoading(false);
       return;
     }
 
-    // Authenticated Mode: check if guest jobs need migrating first
+    // Authenticated Mode: never migrate demo jobs into a real account
+    if (isDemoMode() || hasDemoQueryParam()) {
+      exitDemoMode();
+      setIsDemo(false);
+    }
     try {
       const guestData = localStorage.getItem(GUEST_STORAGE_KEY);
       if (guestData) {
@@ -512,13 +575,14 @@ export default function Home() {
 
   // Keep Settings & Chrome extension in sync with any cycles found on loaded applications
   useEffect(() => {
+    if (isDemo) return;
     const found: string[] = [];
     for (let i = 0; i < jobList.length; i++) {
       const c = jobList[i].cycle;
       if (c) found.push(c);
     }
     if (found.length > 0) registerCycles(found);
-  }, [jobList, registerCycles]);
+  }, [jobList, registerCycles, isDemo]);
 
   const filteredJobs = useMemo(() => {
     if (timeframe.preset === "all") return cycleFilteredJobs;
@@ -827,7 +891,13 @@ export default function Home() {
     if (isAll) {
       setJobs({});
       if (!user) {
-        localStorage.removeItem(GUEST_STORAGE_KEY);
+        if (isDemoMode()) {
+          try {
+            localStorage.setItem(DEMO_JOBS_KEY, JSON.stringify({}));
+          } catch {}
+        } else {
+          localStorage.removeItem(GUEST_STORAGE_KEY);
+        }
         return;
       }
       try {
@@ -1040,20 +1110,65 @@ export default function Home() {
       <Navbar jobs={jobList} onMigrateStatus={handleMigrateStatus} />
 
       <main className="p-3 sm:p-8 max-w-7xl mx-auto w-full flex-1">
-        {/* Guest Mode Banner */}
+        {/* Demo / Guest Mode Banner */}
         {!user && !isAuthLoading && (
-          <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-4 rounded-lg border border-[#30363d] bg-[#161b22] px-3.5 sm:px-4 py-2.5 text-xs text-[#8b949e]">
-            <p>
-              <strong className="text-[#c9d1d9] font-medium">Guest mode:</strong> Data is saved locally in this browser.
-            </p>
-            <button
-              type="button"
-              onClick={() => setIsAuthModalOpen(true)}
-              className="text-[#58a6ff] hover:underline font-medium shrink-0 text-left"
-            >
-              Sign in to sync across devices →
-            </button>
-          </div>
+          isDemo ? (
+            <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-4 rounded-lg border border-[#c98850]/45 bg-[#161b22] px-3.5 sm:px-4 py-2.5 text-xs text-[#8b949e]">
+              <p className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-[#c98850]/15 text-[#c98850] border border-[#c98850]/30">
+                  Demo Mode
+                </span>
+                <span>
+                  Exploring sample internship &amp; new grad applications. Edits stay local and won&apos;t affect your account.
+                </span>
+              </p>
+              <div className="flex items-center gap-3 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleResetDemo}
+                  className="text-[#c9d1d9] hover:text-[#f0f6fc] hover:underline font-medium cursor-pointer"
+                >
+                  Reset demo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitDemo}
+                  className="text-[#8b949e] hover:text-[#c9d1d9] hover:underline font-medium cursor-pointer"
+                >
+                  Exit demo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="text-[#58a6ff] hover:underline font-medium cursor-pointer"
+                >
+                  Sign in →
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-4 rounded-lg border border-[#30363d] bg-[#161b22] px-3.5 sm:px-4 py-2.5 text-xs text-[#8b949e]">
+              <p>
+                <strong className="text-[#c9d1d9] font-medium">Guest mode:</strong> Data is saved locally in this browser.
+              </p>
+              <div className="flex items-center gap-3.5 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleEnterDemo}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[#f0f6fc] font-medium transition-colors cursor-pointer"
+                >
+                  Try Demo Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="text-[#58a6ff] hover:underline font-medium text-left cursor-pointer"
+                >
+                  Sign in to sync across devices →
+                </button>
+              </div>
+            </div>
+          )
         )}
 
         <div className="mb-6 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
