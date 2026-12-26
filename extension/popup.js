@@ -2196,7 +2196,7 @@ async function captureActiveTab(settingsReady = null) {
       }
     }
 
-    // Fill ALL local DOM scraper fields immediately for instant popup responsiveness
+    // Fill non-AI fields immediately
     if (salaryInput) salaryInput.value = isSalaryActive && data.salary ? data.salary.trim() : "";
     if (urlInput) urlInput.value = isUrlActive ? (data.url || tab.url || "") : "";
     if (extensionSettings.extractRequirements && Array.isArray(data.keyRequirements)) {
@@ -2205,54 +2205,32 @@ async function captureActiveTab(settingsReady = null) {
       renderRequirements([]);
     }
 
-    let initialCompany = scraperCompanyVal;
-    if (initialCompany) {
-      initialCompany = stripCompanyEntityCodes(initialCompany);
-      initialCompany = findBestMatchingCompany(initialCompany, cachedApplications);
-    }
-    const initialRole = (data.role || "").trim();
-    const initialLocation = (data.location || "").trim();
+    const ai = await aiPromise;
 
-    if (companyInput && companyInput.dataset.userEdited !== "true" && initialCompany) {
-      companyInput.value = initialCompany;
+    let companyVal = (ai?.company || scraperCompanyVal || "").trim();
+    if (companyVal) {
+      companyVal = stripCompanyEntityCodes(companyVal);
+      companyVal = findBestMatchingCompany(companyVal, cachedApplications);
     }
-    if (roleInput && roleInput.dataset.userEdited !== "true" && initialRole) {
-      roleInput.value = initialRole;
+
+    const roleVal = (ai?.role || data.role || "").trim();
+    const locationVal = (ai?.location || data.location || "").trim();
+
+    if (companyInput && companyInput.dataset.userEdited !== "true" && companyVal) {
+      companyInput.value = companyVal;
+    }
+    if (roleInput && roleInput.dataset.userEdited !== "true" && roleVal) {
+      roleInput.value = roleVal;
     }
     if (locationInput && locationInput.dataset.userEdited !== "true") {
-      locationInput.value = isLocationActive && initialLocation ? initialLocation : "";
+      locationInput.value = isLocationActive && locationVal ? locationVal : "";
     }
-    currentJobId = data.jobId || extractJobIdFromUrl(tab.url) || "";
+    currentJobId = ai?.jobId || data.jobId || extractJobIdFromUrl(tab.url) || "";
+
     checkDuplicate();
 
     statusMsg.className = "status-msg";
     statusMsg.style.display = "none";
-
-    // Refine asynchronously with AI when ready (never overwriting user edits)
-    const ai = await aiPromise;
-    if (ai) {
-      let companyVal = (ai.company || "").trim();
-      if (companyVal) {
-        companyVal = stripCompanyEntityCodes(companyVal);
-        companyVal = findBestMatchingCompany(companyVal, cachedApplications);
-      }
-      const roleVal = (ai.role || "").trim();
-      const locationVal = (ai.location || "").trim();
-
-      if (companyInput && companyInput.dataset.userEdited !== "true" && companyVal) {
-        companyInput.value = companyVal;
-      }
-      if (roleInput && roleInput.dataset.userEdited !== "true" && roleVal) {
-        roleInput.value = roleVal;
-      }
-      if (locationInput && locationInput.dataset.userEdited !== "true" && isLocationActive && locationVal) {
-        locationInput.value = locationVal;
-      }
-      if (ai.jobId) {
-        currentJobId = ai.jobId;
-      }
-      checkDuplicate();
-    }
   } catch (err) {
     console.error("Capture error:", err);
     statusMsg.className = "status-msg error";
