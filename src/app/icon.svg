@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
   <!-- Precision Handle -->
   <path d="M24 16V10C24 7.8 25.8 6 28 6H36C38.2 6 40 7.8 40 10V16" 
-        stroke="#161b22" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        stroke="#c98850" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 
   <!-- Briefcase Lower Base Body (Slightly deeper leather tone) -->
   <rect x="8" y="16" width="48" height="42" rx="7" fill="#96522c" stroke="#161b22" stroke-width="3.5"/>

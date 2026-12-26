@@ -90,7 +90,7 @@ export default function Navbar({ jobs = [], onMigrateStatus }: NavbarProps) {
               >
                 <path
                   d="M24 16V10C24 7.8 25.8 6 28 6H36C38.2 6 40 7.8 40 10V16"
-                  stroke="#161b22"
+                  stroke="#c98850"
                   strokeWidth="3.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
