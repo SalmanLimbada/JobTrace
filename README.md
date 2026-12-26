@@ -2,7 +2,7 @@
 
 A web application and companion browser extension for tracking job applications. Designed as a faster, more organized alternative to spreadsheets when managing high volumes of applications.
 
-Live site: [https://job-trace-web.vercel.app/](https://job-trace-web.vercel.app/)
+Live site: [https://job-trace-web.vercel.app/](https://job-trace-web.vercel.app/) · Interactive Demo (18 sample applications): [https://job-trace-web.vercel.app/?demo=1](https://job-trace-web.vercel.app/?demo=1)
 
 ## Features
 

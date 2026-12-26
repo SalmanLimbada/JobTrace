@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
+import ExtensionSimulator from "@/components/ExtensionSimulator";
 
 export default function ExtensionPage() {
   return (
@@ -18,6 +19,9 @@ export default function ExtensionPage() {
             Capture job applications directly from any page in your browser
           </p>
         </div>
+
+        {/* Interactive Preview */}
+        <ExtensionSimulator />
 
         {/* Download Package */}
         <section className="space-y-3">
