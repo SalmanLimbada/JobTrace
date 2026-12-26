@@ -397,13 +397,49 @@ export default function ExtensionSimulator() {
       </div>
 
       <div className="border border-[#30363d] bg-[#161b22] rounded-xl overflow-hidden">
-        {/* Simulated Browser Top Bar */}
-        <div className="px-3.5 py-2.5 border-b border-[#30363d] bg-[#0d1117] flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-1.5 shrink-0">
+        {/* Simulated Chrome Browser Tab Strip */}
+        <div className="px-3 pt-2 bg-[#161b22] border-b border-[#30363d] flex items-end gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 pb-2 mr-2 shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-[#30363d]" />
             <span className="w-2.5 h-2.5 rounded-full bg-[#30363d]" />
             <span className="w-2.5 h-2.5 rounded-full bg-[#30363d]" />
           </div>
+          <button
+            type="button"
+            onClick={() => setMode("samples")}
+            className={`px-3 py-1.5 rounded-t-lg text-xs flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 border-t border-x -mb-px ${
+              mode === "samples"
+                ? "bg-[#0d1117] text-[#f0f6fc] font-semibold border-[#30363d]"
+                : "bg-[#21262d]/60 hover:bg-[#21262d] text-[#c9d1d9] hover:text-[#f0f6fc] font-medium border-transparent"
+            }`}
+          >
+            <svg className="w-3.5 h-3.5 text-[#58a6ff]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+            Sample Job Pages
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("custom");
+              setSavedNotice(null);
+              setExtractMeta(null);
+            }}
+            className={`px-3 py-1.5 rounded-t-lg text-xs flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 border-t border-x -mb-px ${
+              mode === "custom"
+                ? "bg-[#0d1117] text-[#f0f6fc] font-semibold border-[#30363d]"
+                : "bg-[#21262d]/60 hover:bg-[#21262d] text-[#c9d1d9] hover:text-[#f0f6fc] font-medium border-transparent"
+            }`}
+          >
+            <svg className="w-3.5 h-3.5 text-[#c98850]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            Paste Any Real Job
+          </button>
+        </div>
+
+        {/* Simulated Browser URL Bar */}
+        <div className="px-3.5 py-2.5 border-b border-[#30363d] bg-[#0d1117] flex items-center gap-2.5 flex-wrap">
           <div className="flex-1 min-w-[180px] truncate font-mono text-[11px] text-[#8b949e] bg-[#161b22] border border-[#30363d] rounded-md px-2.5 py-1">
             {mode === "custom" ? customUrl.trim() || "Paste any job posting URL below…" : activeUrl}
           </div>
@@ -445,36 +481,6 @@ export default function ExtensionSimulator() {
         <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Column */}
           <div className="lg:col-span-6 space-y-3">
-            {/* Mode Switcher */}
-            <div className="inline-flex items-center rounded-lg border border-[#30363d] bg-[#0d1117] p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setMode("samples")}
-                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                  mode === "samples"
-                    ? "bg-[#21262d] text-[#f0f6fc]"
-                    : "text-[#8b949e] hover:text-[#c9d1d9]"
-                }`}
-              >
-                Sample Job Pages
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("custom");
-                  setSavedNotice(null);
-                  setExtractMeta(null);
-                }}
-                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                  mode === "custom"
-                    ? "bg-[#21262d] text-[#f0f6fc]"
-                    : "text-[#8b949e] hover:text-[#c9d1d9]"
-                }`}
-              >
-                Paste Any Real Job
-              </button>
-            </div>
-
             {mode === "samples" ? (
               <>
                 <div className="space-y-2">
@@ -551,7 +557,7 @@ export default function ExtensionSimulator() {
                   type="button"
                   onClick={handleCustomExtract}
                   disabled={isScanning || (!customUrl.trim() && !customText.trim())}
-                  className="w-full py-2 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#f0f6fc] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                  className="w-full py-2 px-3 rounded-md bg-[#1f6feb]/15 hover:bg-[#1f6feb]/25 border border-[#58a6ff]/45 text-[#58a6ff] hover:text-[#79c0ff] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {isScanning ? "Extracting…" : "Extract Details →"}
                 </button>
@@ -602,8 +608,21 @@ export default function ExtensionSimulator() {
                   type="button"
                   onClick={handleRescan}
                   disabled={isScanning}
-                  className="text-[11px] text-[#8b949e] hover:text-[#f0f6fc] px-2 py-0.5 rounded border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-[#58a6ff]/45 bg-[#1f6feb]/15 hover:bg-[#1f6feb]/25 text-[#58a6ff] hover:text-[#79c0ff] transition-colors cursor-pointer disabled:opacity-50"
                 >
+                  <svg
+                    className={`w-3.5 h-3.5 ${isScanning ? "animate-spin" : ""}`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                    />
+                  </svg>
                   {isScanning ? "Scanning…" : "Re-scan"}
                 </button>
               </div>
