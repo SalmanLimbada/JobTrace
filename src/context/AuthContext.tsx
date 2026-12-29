@@ -38,8 +38,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
     });
 
+    // 3. Allow companion Chrome extension to request a silent session refresh when its cached JWT expires
+    const handleRefreshSession = () => {
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        setSession(session);
+        setUser(session?.user ?? null);
+        setIsLoading(false);
+        try {
+          window.dispatchEvent(new Event("jobtrace_settings_updated"));
+        } catch {}
+      });
+    };
+    window.addEventListener("jobtrace_refresh_session", handleRefreshSession);
+
     return () => {
       subscription.unsubscribe();
+      window.removeEventListener("jobtrace_refresh_session", handleRefreshSession);
     };
   }, []);
 

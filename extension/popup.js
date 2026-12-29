@@ -2340,28 +2340,78 @@ async function submitApplication() {
     let bearer = storedAuth?.authToken || CONFIG.SUPABASE_ANON_KEY;
     let response = await postApp(bearer);
 
-    // If the cached Supabase JWT expired (401), try refreshing it once from an open JobTrace tab
+    // If the cached Supabase JWT expired (401), silently wake/refresh an open JobTrace tab and retry once
+    let hasJobTraceTab = false;
     if (response.status === 401) {
+      const readTabToken = async (tabId) => {
+        const [res] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
+                try {
+                  return JSON.parse(localStorage.getItem(k) || "{}")?.access_token || null;
+                } catch { return null; }
+              }
+            }
+            return null;
+          }
+        });
+        return res?.result || null;
+      };
+
+      const waitForFreshToken = async (tabId, oldToken, timeoutMs = 2500) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 250));
+          const candidate = await readTabToken(tabId);
+          if (candidate && candidate !== oldToken) return candidate;
+        }
+        return null;
+      };
+
       try {
         const tabs = await chrome.tabs.query({});
         for (const t of tabs) {
           if (!isJobTraceTab(t)) continue;
-          const [res] = await chrome.scripting.executeScript({
-            target: { tabId: t.id },
-            func: () => {
-              for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
-                if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
-                  try {
-                    return JSON.parse(localStorage.getItem(k) || "{}")?.access_token || null;
-                  } catch { return null; }
-                }
+          hasJobTraceTab = true;
+
+          // 1. Check if the tab already has a newer token
+          let freshToken = await readTabToken(t.id);
+          if (!freshToken || freshToken === bearer) {
+            // 2. Ask the open tab's AuthContext to refresh its session silently
+            await chrome.scripting.executeScript({
+              target: { tabId: t.id },
+              func: () => {
+                try { window.dispatchEvent(new Event("jobtrace_refresh_session")); } catch {}
               }
-              return null;
-            }
-          });
-          if (res?.result && res.result !== bearer) {
-            bearer = res.result;
+            }).catch(() => {});
+            freshToken = await waitForFreshToken(t.id, bearer, 2500);
+          }
+
+          // 3. Fallback: reload the sleeping/older JobTrace tab once so Supabase auto-refreshes
+          if (!freshToken || freshToken === bearer) {
+            await new Promise((resolve) => {
+              let settled = false;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                chrome.tabs.onUpdated.removeListener(onUpdated);
+                resolve();
+              };
+              const onUpdated = (id, info) => {
+                if (id === t.id && info.status === "complete") done();
+              };
+              chrome.tabs.onUpdated.addListener(onUpdated);
+              chrome.tabs.reload(t.id).catch(done);
+              setTimeout(done, 4000);
+            });
+            freshToken = await waitForFreshToken(t.id, bearer, 2000);
+          }
+
+          if (freshToken && freshToken !== bearer) {
+            bearer = freshToken;
             chrome.storage.local.set({ authToken: bearer });
             response = await postApp(bearer);
             break;
@@ -2371,7 +2421,9 @@ async function submitApplication() {
     }
 
     if (response.status === 401) {
-      throw new Error("AUTH_EXPIRED");
+      const err = new Error("AUTH_EXPIRED");
+      err.hasJobTraceTab = hasJobTraceTab;
+      throw err;
     }
 
     if (!response.ok) {
@@ -2402,11 +2454,26 @@ async function submitApplication() {
     }, 500);
   } catch (err) {
     console.error("Save error:", err);
-    statusMsg.textContent = err?.message === "AUTH_EXPIRED"
-      ? "Session expired — refresh your JobTrace tab and retry."
-      : err?.name === "TimeoutError"
-      ? "Request timed out. Check your connection and retry."
-      : "Error saving. Check database connection.";
+    if (err?.message === "AUTH_EXPIRED") {
+      statusMsg.textContent = err.hasJobTraceTab
+        ? "Session expired — sign in on your JobTrace tab and retry. "
+        : "Session expired — open JobTrace to refresh your login. ";
+      const openLink = document.createElement("a");
+      openLink.href = "#";
+      openLink.textContent = "Open JobTrace →";
+      openLink.style.color = "#58a6ff";
+      openLink.style.textDecoration = "underline";
+      openLink.style.fontWeight = "600";
+      openLink.addEventListener("click", (e) => {
+        e.preventDefault();
+        chrome.tabs.create({ url: "https://job-trace-web.vercel.app" });
+      });
+      statusMsg.appendChild(openLink);
+    } else {
+      statusMsg.textContent = err?.name === "TimeoutError"
+        ? "Request timed out. Check your connection and retry."
+        : "Error saving. Check database connection.";
+    }
     statusMsg.className = "status-msg error";
     saveBtn.disabled = false;
     saveBtn.textContent = "Save to JobTrace";
