@@ -2122,7 +2122,6 @@ async function loadSettings() {
 async function captureActiveTab(settingsReady = null) {
   const statusMsg = document.getElementById("statusMsg");
   statusMsg.className = "status-msg info";
-  statusMsg.style.display = "";
   statusMsg.textContent = "Analyzing page...";
 
   try {
@@ -2230,7 +2229,7 @@ async function captureActiveTab(settingsReady = null) {
     checkDuplicate();
 
     statusMsg.className = "status-msg";
-    statusMsg.style.display = "none";
+    statusMsg.textContent = "";
   } catch (err) {
     console.error("Capture error:", err);
     statusMsg.className = "status-msg error";
@@ -2333,7 +2332,8 @@ async function submitApplication() {
           "Content-Type": "application/json",
           "Prefer": "return=minimal"
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10000)
       });
 
     const storedAuth = await chrome.storage.local.get(["authToken"]);
@@ -2404,6 +2404,8 @@ async function submitApplication() {
     console.error("Save error:", err);
     statusMsg.textContent = err?.message === "AUTH_EXPIRED"
       ? "Session expired — refresh your JobTrace tab and retry."
+      : err?.name === "TimeoutError"
+      ? "Request timed out. Check your connection and retry."
       : "Error saving. Check database connection.";
     statusMsg.className = "status-msg error";
     saveBtn.disabled = false;
