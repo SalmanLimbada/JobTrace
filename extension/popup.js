@@ -951,7 +951,7 @@ function scrapePageDetails() {
         if (match) result.jobId = match[1].trim();
       }
       if (!result.jobId) {
-        const urlIdMatch = window.location.href.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s]|$)/i) ||
+        const urlIdMatch = window.location.href.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s-]|$)/i) ||
           window.location.href.match(/_([A-Za-z0-9]{5,})(?:[/?#]|$)/) ||
           window.location.href.match(/\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?:[/?#]|$)/i) ||
           window.location.href.match(/\/(?:jobs|apply|careers|posting|job)\/(\d{3,})(?:[/?#]|$)/i) ||
@@ -1060,7 +1060,7 @@ function extractJobIdFromUrl(rawUrl) {
   if (isCandidatePortalUrl(url)) return null;
 
   // 1. Standard Requisition prefixes (JR102948, REQ-84920, R-12345, R102948)
-  const reqMatch = url.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s]|$)/i);
+  const reqMatch = url.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s-]|$)/i);
   if (reqMatch) return reqMatch[1].toUpperCase();
 
   // 2. Query parameters used across all major ATS platforms:

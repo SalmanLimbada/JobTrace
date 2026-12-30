@@ -13,7 +13,7 @@ function extractJobId(rawUrl) {
   if (isCandidatePortalUrl(url)) return null;
 
   // 1. Standard Requisition prefixes (JR102948, REQ-84920, R-12345, R102948)
-  const reqMatch = url.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s]|$)/i);
+  const reqMatch = url.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s-]|$)/i);
   if (reqMatch) return reqMatch[1].toUpperCase();
 
   // 2. Query parameters used across all major ATS platforms:
@@ -177,8 +177,9 @@ function findMatchingApplication(url, applications, tabTitle = "") {
     }
 
     // 3. Fallback when URL was toggled OFF: Match by Tab Title containing Company & Role
-    // Skip if distinct Job IDs, older than MAX_DUPLICATE_DAYS, or conflicting term/year (matches popup.js)
+    // Skip when app has a URL, distinct Job IDs, older than MAX_DUPLICATE_DAYS, or conflicting term/year
     if (cleanTitle && app.company && app.role) {
+      if (app.url && app.url !== "#") continue;
       if (targetId && appId && targetId !== appId) continue;
       const appDate = app.applied_date || app.appliedDate;
       if (appDate) {
@@ -251,6 +252,15 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     if (tab?.url) checkTab(tab.id, tab.url, tab.title || "").catch(() => {});
   } catch (e) {}
+});
+
+// Re-check active tab immediately when extension is installed or reloaded so stale badges clear
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    if (tabs[0]?.id && tabs[0]?.url) {
+      checkTab(tabs[0].id, tabs[0].url, tabs[0].title || "").catch(() => {});
+    }
+  });
 });
 
 // Update active tab badge when applications cache changes

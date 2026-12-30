@@ -252,7 +252,7 @@ export function extractJobIdFromUrl(rawUrl: string | null | undefined): string |
   if (isCandidatePortalUrl(url)) return null;
 
   // 1. Explicit enterprise requisition pattern anywhere in path/slug (e.g. JR26081665, REQ-12345, R-12345)
-  const reqMatch = url.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s]|$)/i);
+  const reqMatch = url.match(/(?:_|\/|-|\b)(JR\d{4,}|REQ-?\d{4,}|R-?\d{4,})(?:[/?#&_\s-]|$)/i);
   if (reqMatch) return reqMatch[1].toUpperCase();
 
   // 2. Query param IDs (jobId, reqId, requisitionId, gh_jid, jk, currentJobId, etc.)
