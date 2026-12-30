@@ -1456,29 +1456,7 @@ function findDuplicateJob(target, existingList) {
           return { job: existing, matchType: "exact" };
         }
       } else {
-        // Distinct Job IDs = different requisitions. Only warn as similar if within 90 days AND same term/year.
-        if (eDate) {
-          const diffDays = getDaysBetween(tDate, eDate);
-          if (diffDays !== null && diffDays > MAX_DUPLICATE_DAYS) {
-            continue;
-          }
-        }
-        if (hasConflictingRoleTerm(target.role, existing.role)) {
-          continue;
-        }
-        const compMatch = tComp && eComp && (
-          tComp === eComp ||
-          (tComp.length >= 3 && eComp.length >= 3 && (tComp.includes(eComp) || eComp.includes(tComp))) ||
-          cleanCompanyForMatch(target.company) === cleanCompanyForMatch(existing.company) ||
-          areKnownAliases(target.company, existing.company)
-        );
-        const roleMatch = tRole && eRole && (
-          tRole === eRole ||
-          (tRole.length >= 8 && eRole.length >= 8 && (tRole.includes(eRole) || eRole.includes(tRole)))
-        );
-        if (compMatch && roleMatch) {
-          return { job: existing, matchType: "similar" };
-        }
+        // Distinct Job IDs represent separate openings (matches web app jobId.ts)
         continue;
       }
     }
